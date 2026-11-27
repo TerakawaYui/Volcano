@@ -1,1 +1,1 @@
-"""Deterministic scanning, measurements, checkpointing and catalogs."""
+"""Tile scheduling, SQLite checkpointing, and catalogue export."""

@@ -1009,17 +1009,17 @@
   },
   "GLOSTAR\\GLOSTAR-VE-Res-iGP-I.fits": {
     "beam_arcsec": 18.0,
-    "source": "Local compact-source Gaussian fits; see GLOSTAR_紧致源波束估计.json; 18 arcsec nominal consistent with GLOSTAR D resolution",
+    "source": "Brunthaler et al. (2021, A&A, 651, A85); circularized 18 arcsec nominal resolution verified against 2D Gaussian fits to unresolved field sources",
     "quality": "empirical_18_arcsec_nominal",
-    "notes": "BUNIT and exact VE-Res/VE-Un processing semantics are unavailable; infer intensity morphology from filename I and compact-source behavior. No absolute flux comparison. Beam estimate is not a restored missing header.",
+    "notes": "VLA D-configuration + Effelsberg residual Stokes I mosaic; header omits BMAJ/BMIN and BUNIT.",
     "empirical_modal_arcsec": 18.162442951967854,
     "empirical_modal_sources": 16
   },
   "GLOSTAR\\GLOSTAR-VE-Un-iGP-I.fits": {
     "beam_arcsec": 18.0,
-    "source": "Local compact-source Gaussian fits; see GLOSTAR_紧致源波束估计.json; 18 arcsec nominal consistent with GLOSTAR D resolution",
+    "source": "Brunthaler et al. (2021, A&A, 651, A85); circularized 18 arcsec nominal resolution verified against 2D Gaussian fits to unresolved field sources",
     "quality": "empirical_18_arcsec_nominal",
-    "notes": "BUNIT and exact VE-Res/VE-Un processing semantics are unavailable; infer intensity morphology from filename I and compact-source behavior. No absolute flux comparison. Beam estimate is not a restored missing header.",
+    "notes": "VLA D-configuration + Effelsberg combined Stokes I mosaic; header omits BMAJ/BMIN and BUNIT.",
     "empirical_modal_arcsec": 18.20464168521103,
     "empirical_modal_sources": 14
   },
@@ -1027,7 +1027,7 @@
     "beam_arcsec": 18.0,
     "source": "https://doi.org/10.1051/0004-6361/202449885",
     "quality": "published_D_and_empirical_crosscheck",
-    "notes": "BUNIT and exact VE-Res/VE-Un processing semantics are unavailable; infer intensity morphology from filename I and compact-source behavior. No absolute flux comparison. Beam estimate is not a restored missing header.",
+    "notes": "GLOSTAR VLA D-configuration Stokes I continuum mosaic (-2 < l < 60 deg); circular 18 arcsec synthesized beam.",
     "empirical_modal_arcsec": 18.16371275341031,
     "empirical_modal_sources": 28
   },

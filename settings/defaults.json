@@ -45,6 +45,12 @@
       26.5,
       32.0
     ],
+    "reference_beam_px": 3.6363583471151304,
+    "scale_with_beam": true,
+    "meerkat_max_radius_arcsec": 60.0,
+    "fit_headroom_factor": 1.06,
+    "max_radius_px": 34.0,
+    "fft_max_radius_px": 60.0,
     "max_coarse": 96,
     "max_refine": 16,
     "geometry_nfev": 18,
@@ -64,6 +70,18 @@
       "min_original_weak_fraction": 0.35,
       "min_original_cavity": 1.0,
       "min_cv_disk_gain": 0.1
+    },
+    "quality": {
+      "gold_min_radius_beams": 1.0,
+      "gold_min_snr": 10.0,
+      "gold_min_blob_gain": 0.12,
+      "gold_cavity_override": 3.5,
+      "gold_inner_drop_override": 3.0,
+      "gold_arc_min_participation": 48.0,
+      "borderline_subbeam_blob_gain": 0.15,
+      "borderline_sparse_arc_participation": 44.0,
+      "borderline_low_snr_arc": 10.5,
+      "demote_borderline_to_unconfirmed": false
     }
   },
   "wall": {

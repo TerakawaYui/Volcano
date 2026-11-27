@@ -1,1 +1,1 @@
-"""Figures show stored observations, never recompute a fitted path."""
+"""Diagnostic figure rendering for candidate rings, arcs, and radial profiles."""

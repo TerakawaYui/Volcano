@@ -2,3 +2,12 @@
 __pycache__/
 *.py[cod]
 outputs/
+.notebook_deps/
+.ipynb_checkpoints/
+tmp/
+catalog_comparison/
+checks/cli_smoke.json
+checks/structure_validation.json
+checks/real_examples_local.py
+checks/real_examples/
+notebooks/*.executed.ipynb

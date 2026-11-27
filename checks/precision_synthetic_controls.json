@@ -1,0 +1,208 @@
+{
+  "cases": [
+    {
+      "kind": "ring",
+      "seed": 41,
+      "tier": "result",
+      "failures": [],
+      "disk_gain": 0.8421742404565618,
+      "blob_gain": 0.8938948866065766
+    },
+    {
+      "kind": "ring",
+      "seed": 83,
+      "tier": "result",
+      "failures": [],
+      "disk_gain": 0.8118274757034056,
+      "blob_gain": 0.8876675465132965
+    },
+    {
+      "kind": "modulated_ring",
+      "seed": 41,
+      "tier": "result",
+      "failures": [],
+      "disk_gain": 0.682730330541711,
+      "blob_gain": 0.7051221071182786
+    },
+    {
+      "kind": "modulated_ring",
+      "seed": 83,
+      "tier": "result",
+      "failures": [],
+      "disk_gain": 0.63743718597691,
+      "blob_gain": 0.6746270293126531
+    },
+    {
+      "kind": "disk",
+      "seed": 41,
+      "tier": "excluded",
+      "failures": [
+        "wall_fraction"
+      ],
+      "disk_gain": -0.16319851512867523,
+      "blob_gain": 0.5025107938727935
+    },
+    {
+      "kind": "disk",
+      "seed": 83,
+      "tier": "excluded",
+      "failures": [
+        "wall_fraction"
+      ],
+      "disk_gain": -0.09388243141264452,
+      "blob_gain": 0.43445935780012557
+    },
+    {
+      "kind": "gaussian",
+      "seed": 41,
+      "tier": "excluded",
+      "failures": [
+        "wall_fraction"
+      ],
+      "disk_gain": -0.3679847713760074,
+      "blob_gain": -0.3961816410519132
+    },
+    {
+      "kind": "gaussian",
+      "seed": 83,
+      "tier": "excluded",
+      "failures": [
+        "wall_fraction"
+      ],
+      "disk_gain": -0.09981850300044304,
+      "blob_gain": -0.11169292494402216
+    },
+    {
+      "kind": "ridge",
+      "seed": 41,
+      "tier": "excluded",
+      "failures": [
+        "wall_inner_drop"
+      ],
+      "disk_gain": 0.02313385890462849,
+      "blob_gain": -3.5010277662656497
+    },
+    {
+      "kind": "ridge",
+      "seed": 83,
+      "tier": "unconfirmed_result",
+      "failures": [
+        "wall_fraction",
+        "original_wall_fraction",
+        "parent_evidence_not_high"
+      ],
+      "disk_gain": 0.0027253724454343597,
+      "blob_gain": -2.530250960543176
+    },
+    {
+      "kind": "two_extended_blobs",
+      "seed": 41,
+      "tier": "unconfirmed_result",
+      "failures": [
+        "wall_fraction",
+        "original_wall_fraction",
+        "parent_evidence_not_high"
+      ],
+      "disk_gain": 0.10460221126245195,
+      "blob_gain": -2.055348937810294
+    },
+    {
+      "kind": "two_extended_blobs",
+      "seed": 83,
+      "tier": "unconfirmed_result",
+      "failures": [
+        "precision_cv_blob_gain"
+      ],
+      "disk_gain": 0.22407516503629132,
+      "blob_gain": -0.9734629236994947
+    },
+    {
+      "kind": "noise",
+      "seed": 41,
+      "tier": "excluded",
+      "failures": [
+        "wall_peak"
+      ],
+      "disk_gain": -0.0068840709601156735,
+      "blob_gain": -0.24006481946680558
+    },
+    {
+      "kind": "noise",
+      "seed": 83,
+      "tier": "excluded",
+      "failures": [
+        "wall_peak"
+      ],
+      "disk_gain": 0.029511113183658733,
+      "blob_gain": -0.18737537000140314
+    }
+  ],
+  "center_crossing_test": {
+    "wall_center_safe": true,
+    "wall_inward_clipped_fraction": 0.23809523809523808,
+    "wall_fraction": 0.0,
+    "wall_run_beams": 0.0,
+    "wall_sagitta_beams": 0.0,
+    "wall_peak": 9.183382395529083,
+    "wall_inner_drop": -0.3080727587868495,
+    "wall_outer_drop": 8.500438778557136,
+    "wall_retention": 1.0,
+    "wall_context_contrast": 9.183382395529083,
+    "wall_context_scatter": 1.0,
+    "wall_context_pixels": 16199,
+    "wall_radius_width_ratio": 1.3055555555555556,
+    "wall_valid_fraction": 1.0,
+    "_wall_angles": [
+      0.0,
+      0.2617993877991494,
+      0.5235987755982988,
+      0.7853981633974483,
+      1.0471975511965976,
+      1.308996938995747,
+      1.5707963267948966,
+      1.832595714594046,
+      2.0943951023931953,
+      2.356194490192345,
+      2.617993877991494,
+      2.8797932657906435,
+      3.141592653589793,
+      3.4033920413889422,
+      3.665191429188092,
+      3.926990816987241,
+      4.1887902047863905,
+      4.45058959258554,
+      4.71238898038469,
+      4.974188368183839,
+      5.235987755982988,
+      5.497787143782138,
+      5.759586531581287,
+      6.021385919380436
+    ],
+    "_wall_good": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  }
+}
