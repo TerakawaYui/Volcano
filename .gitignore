@@ -1,13 +1,28 @@
-.venv/
+# Python
 __pycache__/
 *.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+.venv/
+venv/
+
+# Run outputs, checkpoints, and scratch data
 outputs/
-.notebook_deps/
-.ipynb_checkpoints/
 tmp/
-catalog_comparison/
-checks/cli_smoke.json
-checks/structure_validation.json
-checks/real_examples_local.py
-checks/real_examples/
-notebooks/*.executed.ipynb
+*.sqlite
+*.sqlite-journal
+*.log
+
+# Large astronomical data & generated atlases
+*.fits
+*.fit
+*.fts
+*.fits.gz
+*.pdf
+*.ndjson
+*.tar.gz
+.DS_Store
+Thumbs.db

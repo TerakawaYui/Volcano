@@ -1,90 +1,84 @@
-# Volcano V6
+# Volcano V7
 
-Unsupervised detection and morphological validation of Galactic and Magellanic radio rings, shells, and partial arcs in continuum FITS images.
+Automated, training-free detection, forward modeling, and quality grading of Galactic radio rings, shells, and partial arcs in continuum FITS images.
 
-## Overview
+## Architecture & Paper Method Mapping
 
-`Volcano V6` identifies limb-brightened ring and arc structures directly from the first 2D spatial plane of astronomical FITS images or spectral cubes (such as MFS continuum planes), adapting its matched-filter bank and fitting bounds automatically to the WCS pixel scale and synthesized beam of each survey:
+`Volcano V7` is structured as a strict, acyclic Python package (`src/volcano/`) in which each module maps directly to a stage of the method described in the accompanying manuscript:
 
-1. **Multi-threshold envelope scan (`firstcheck`)**: Extracts candidate bright emission envelopes across overlapping tiles using adaptive histogram thresholds and morphological hole-filling.
-2. **Matched-filter seeding & joint fitting**: Convolves locally whitened backgrounds with an orthogonalized harmonic ring/arc filter bank, then jointly fits planar background gradients, unresolved point sources, and elliptical shell/arc profiles via non-negative least squares (`NNLS`) and bounded nonlinear least squares.
-3. **Transverse wall profiling**: Samples original and point-source-subtracted intensity profiles along outward ellipse normals without crossing the geometric centre, quantifying azimuthal wall completeness, inner cavity drop, outer drop, and contiguous arc length in beam units.
-4. **Spatial block cross-validation**: Evaluates four-fold spatial block holdout residuals against competing non-ring morphologies (filled elliptical disks, single elongated Gaussians, and double Gaussian lobes) sharing identical background and point-source terms.
-5. **Single-pass quality grading**: Separates confirmed detections (`result`) from candidates requiring visual inspection (`unconfirmed_result`), and assigns dimensionless morphological quality tiers (`gold`, `silver`, `borderline`) in a single pass.
+| Pipeline Stage | Module | Role |
+| :--- | :--- | :--- |
+| Data & Beam Scale (Eq. 1) | `src/volcano/io.py`, `config.py` | Memory-mapped first-plane FITS reader, celestial WCS handling, and beam-normalized radius scaling |
+| Background & 2D PSD (Eq. 2) | `src/volcano/background.py` | Two-pass masked mesh background $B(x,y)$, robust noise $s(x,y)$, and empirical 2D noise PSD $P(\mathbf{k})$ |
+| Analytical Templates (Eq. 5) | `src/volcano/templates.py` | Beam-convolved elliptical ring, arc, $m=1$ modulated ring, and filled-disk templates |
+| Stage 1: Seeding (Eq. 3) | `src/volcano/seeding.py` | Multi-threshold emission envelopes and orthogonalized harmonic ($m=0,1,2$) FFT matched filtering |
+| Stage 2: Joint Modeling (Eq. 4) | `src/volcano/modeling.py` | Local planar background, embedded PSF sources, and shell fitting via NNLS + bounded NLS |
+| Stage 3: Validation (Eq. 6) | `src/volcano/validation.py` | Center-safe outward radial wall profiling (before/after PSF removal) and 4-fold spatial-block CV |
+| Quality Grading (Sec. 2.3) | `src/volcano/scoring.py` | Unified acceptance gates, dimensionless `gold`/`silver`/`borderline` grading, and catalog re-scoring |
+| Orchestration & I/O | `src/volcano/detector.py`, `pipeline.py`, `plots.py`, `cli.py` | Single-window linear orchestrator, multi-process tile scheduling with SQLite resume, WCS plots, and CLI |
 
 ## Installation
 
-Python 3.10+ is recommended. Create a virtual environment and install the scientific dependencies:
+Python 3.10+ is recommended:
 
-```powershell
+```bash
 git clone https://github.com/TerakawaYui/Volcano.git
 cd Volcano
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+python -m venv .venv
+# Linux / macOS: source .venv/bin/activate
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+pip install -e .
 ```
 
 ## Quick Start
 
-### PowerShell wrapper
+```bash
+# 1. Detect radio rings on a single FITS mosaic or cube
+volcano run path/to/G002.5+0.0IFx_Mosaic.fits --output outputs/g002_5 --workers 4
 
-`run.ps1` sets single-threaded BLAS environment variables for worker pools, resolves verified beam overrides from `settings/archive_beams.json` when FITS headers omit `BMAJ`/`BMIN`, and logs console output to the run directory:
+# 2. Batch-run an entire survey directory (uses configs/survey_beams.json for missing beam headers)
+volcano run path/to/survey_dir --output outputs/survey_run --workers 4
 
-```powershell
-# Single FITS mosaic or cube
-.\run.ps1 -FitsPath "path\to\G002.5+0.0IFx_Mosaic.fits" -Workers 3
+# 3. Override maximum sky radius (arcsec) or skip diagnostic PNG rendering
+volcano run path/to/GLOSTAR.fits --output outputs/glostar --max-radius-arcsec 120 --no-figures
 
-# Survey directory batch mode
-.\run.ps1 -FitsPath "path\to\CGPS" -Workers 3
+# 4. Re-score an exported catalog with updated scoring/threshold rules (no FITS refitting needed)
+volcano score outputs/g002_5/catalog.csv --config my_scoring.json --output outputs/g002_5/rescored.csv
 
-# Explicit sky-radius cap (arcsec) or custom Python interpreter
-.\run.ps1 -FitsPath "path\to\GLOSTAR_D-I_358-60.fits" -Workers 3 -MaxRadiusArcsec 120
+# 5. Audit FITS headers, WCS pixel scales, and beam keywords across a directory
+volcano audit path/to/survey_dir --output outputs/header_audit.csv
 ```
 
-To resume an interrupted run, invoke the same command pointing `-OutputDir` to the existing run directory.
-
-### Python CLI
-
-```powershell
-# Standard full-image search
-python main.py INPUT.fits --output outputs/run_name --workers 3
-
-# Reuse an existing FirstCheck envelope scan and refit downstream stages
-python main.py INPUT.fits --firstcheck PREVIOUS_RUN/firstcheck --output outputs/refitted --workers 3
-
-# Re-evaluate cached fits under current wall and cross-validation criteria
-python main.py INPUT.fits --recheck PREVIOUS_RUN --output outputs/rechecked --workers 3
-```
-
-Optional supplemental workflows (`Refits`, `Full`, `Compact`) for compact projected 3D shells (`0.5 <= r/beam <= 2.0`) are provided via `Complete-Recall.ps1`:
-
-```powershell
-.\Complete-Recall.ps1 -SourceRun outputs\run_name -Fits INPUT.fits -Output outputs\compact_run -Mode Compact -Workers 6
-```
-
-## Survey Adaptation
-
-- **Galactic Plane MeerKAT products** (e.g., SMGPS `1.5"/px`, `8"` beam; Galactic Centre `1.1"/px`, `4"` beam; `|b| <= 10 deg`): Seed radii automatically cover up to `60"` (`63.6"` upper fitting bound) for direct completeness comparison against 1-arcmin Galactic radio ring catalogues.
-- **Other radio continuum surveys** (e.g., Magellanic MeerKAT `LMC`/`SMC`, `GLOSTAR`, `VLA C+D + GBT`, `CGPS`, `VGPS`): Seed and fitting radii scale proportionally with the synthesized beam FWHM in pixels (`beam_scaled`), reading `BMAJ`/`BMIN`, `CLEANBMJ`/`CLEANBMN`, or verified survey entries in `settings/archive_beams.json`.
+To resume an interrupted run, re-run the same `volcano run` command pointing `--output` to the existing run directory.
 
 ## Repository Layout
 
-| Path | Description |
-| :--- | :--- |
-| `main.py`, `run.ps1` | Primary CLI and PowerShell entry points for single-FITS, archive, `--firstcheck`, and `--recheck` modes |
-| `settings/` | Default pipeline configuration (`defaults.json`), parameter validation (`schema.py`), and survey beam metadata (`archive_beams.json`) |
-| `imaging/` | Memory-mapped first-plane FITS reader, celestial WCS handling, and archive header auditing |
-| `filters/` | Envelope extraction, harmonic matched filtering, joint shell/PSF fitting, transverse wall profiling, and spatial holdout validation |
-| `pipeline/` | Multi-process tile scheduling, SQLite checkpointing, cross-tile deduplication, and optional compact/recovery workflows |
-| `visualization/` | Diagnostic 4-panel Galactic WCS figures and sector-resolved radial profile plots |
-| `checks/` | Synthetic positive/negative morphology regression suite (`synthetic_controls.py`) |
-| `notebooks/` | Reproducible diagnostic figure generator (`Volcano_V6_Oral_Figures.ipynb`) |
+```text
+Volcano_v7/
+├── pyproject.toml          # Package metadata & `volcano` CLI entry point
+├── configs/
+│   ├── default.json        # All pipeline, wall, and scoring thresholds
+│   └── survey_beams.json   # Verified synthesized beam overrides for archival surveys
+├── src/volcano/            # Core acyclic detection & grading package
+├── tests/                  # Synthetic positive/negative morphology & geometry tests
+└── tools/                  # Optional standalone post-processing & analysis helpers
+    ├── crossmatch/         # Multi-wavelength catalog cross-matching scripts
+    ├── visual_scoring/     # Optional local Ollama VLM visual grading helpers
+    └── figures/            # Publication schematic & figure scripts
+```
 
 ## Outputs
 
 Each run directory contains:
 
-- `catalog.csv`: Deduplicated detections across `result` and `unconfirmed_result`, including Galactic coordinates `(l, b)`, fitted angular radii, dimensionless `radius_beams`, wall metrics, cross-validation gains, and `quality_tier` (`gold` / `silver` / `borderline`).
-- `result/` & `unconfirmed_result/`: Tier-separated sub-catalogues and diagnostic PNG figures (`rank_*.png` and `rank_*_directions.png`).
-- `measurements.csv`: Unfiltered per-tile candidate measurements and exclusion reasons.
-- `manifest.json` & `configuration.json`: Resolved pipeline parameters, package versions, and execution provenance.
-- `firstcheck/` & `joint_state.sqlite`: Envelope proposals and resumable tile-level checkpoints.
+- `catalog.csv`: Deduplicated detections across `result` and `unconfirmed_result` with Galactic coordinates `(l, b)`, angular and beam-normalized radii, wall metrics, CV gains (`precision_cv_disk_gain`, `precision_cv_blob_gain`), and `quality_tier` (`gold` / `silver` / `borderline`).
+- `result/` & `unconfirmed_result/`: Tier-separated sub-catalogs and 4-panel Galactic WCS + 8-sector polar profile PNGs.
+- `measurements.csv`: All per-tile candidate fits and exclusion reasons.
+- `manifest.json` & `configuration.json`: Resolved parameters, software versions, and run provenance.
+- `envelopes/` & `state.sqlite`: Envelope scan outputs and resumable tile-level checkpoints.
+
+## Running Tests
+
+```bash
+python tests/test_morphology_controls.py
+```
