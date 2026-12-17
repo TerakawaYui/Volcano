@@ -1,84 +1,81 @@
 # Volcano V7
 
-Automated, training-free detection, forward modeling, and quality grading of Galactic radio rings, shells, and partial arcs in continuum FITS images.
+Volcano searches radio continuum FITS images for compact rings, arcs and bilateral shells. It uses beam-convolved templates and spatial cross-validation without a training set. It reports two separate decisions for each primary candidate: whether the fitted shell passed the detection tests and how clearly the structure can be traced in the image.
 
-## Architecture & Paper Method Mapping
+## Run on one mosaic
 
-`Volcano V7` is structured as a strict, acyclic Python package (`src/volcano/`) in which each module maps directly to a stage of the method described in the accompanying manuscript:
-
-| Pipeline Stage | Module | Role |
-| :--- | :--- | :--- |
-| Data & Beam Scale (Eq. 1) | `src/volcano/io.py`, `config.py` | Memory-mapped first-plane FITS reader, celestial WCS handling, and beam-normalized radius scaling |
-| Background & 2D PSD (Eq. 2) | `src/volcano/background.py` | Two-pass masked mesh background $B(x,y)$, robust noise $s(x,y)$, and empirical 2D noise PSD $P(\mathbf{k})$ |
-| Analytical Templates (Eq. 5) | `src/volcano/templates.py` | Beam-convolved elliptical ring, arc, $m=1$ modulated ring, and filled-disk templates |
-| Stage 1: Seeding (Eq. 3) | `src/volcano/seeding.py` | Multi-threshold emission envelopes and orthogonalized harmonic ($m=0,1,2$) FFT matched filtering |
-| Stage 2: Joint Modeling (Eq. 4) | `src/volcano/modeling.py` | Local planar background, embedded PSF sources, and shell fitting via NNLS + bounded NLS |
-| Stage 3: Validation (Eq. 6) | `src/volcano/validation.py` | Center-safe outward radial wall profiling (before/after PSF removal) and 4-fold spatial-block CV |
-| Quality Grading (Sec. 2.3) | `src/volcano/scoring.py` | Unified acceptance gates, dimensionless `gold`/`silver`/`borderline` grading, and catalog re-scoring |
-| Orchestration & I/O | `src/volcano/detector.py`, `pipeline.py`, `plots.py`, `cli.py` | Single-window linear orchestrator, multi-process tile scheduling with SQLite resume, WCS plots, and CLI |
-
-## Installation
-
-Python 3.10+ is recommended:
+Use Python 3.10 or newer. From the repository root, install in editable mode so the code can find the versioned configuration files.
 
 ```bash
-git clone https://github.com/TerakawaYui/Volcano.git
-cd Volcano
 python -m venv .venv
-# Linux / macOS: source .venv/bin/activate
-# Windows PowerShell: .\.venv\Scripts\Activate.ps1
-pip install -e .
+# Linux or macOS
+source .venv/bin/activate
+# Windows PowerShell users can instead run .\.venv\Scripts\Activate.ps1
+python -m pip install -e .
+volcano run field.fits --output outputs/field --workers 3
 ```
 
-## Quick Start
+The reader uses the first image plane and requires a celestial WCS and a beam size. Check the selected plane before processing a cube. Supply a missing beam with `--beam-arcsec` for one file or `--beam-map` for a directory. The bundled [beam map](configs/survey_beams.json) provides overrides for known filenames.
 
 ```bash
-# 1. Detect radio rings on a single FITS mosaic or cube
-volcano run path/to/G002.5+0.0IFx_Mosaic.fits --output outputs/g002_5 --workers 4
-
-# 2. Batch-run an entire survey directory (uses configs/survey_beams.json for missing beam headers)
-volcano run path/to/survey_dir --output outputs/survey_run --workers 4
-
-# 3. Override maximum sky radius (arcsec) or skip diagnostic PNG rendering
-volcano run path/to/GLOSTAR.fits --output outputs/glostar --max-radius-arcsec 120 --no-figures
-
-# 4. Re-score an exported catalog with updated scoring/threshold rules (no FITS refitting needed)
-volcano score outputs/g002_5/catalog.csv --config my_scoring.json --output outputs/g002_5/rescored.csv
-
-# 5. Audit FITS headers, WCS pixel scales, and beam keywords across a directory
-volcano audit path/to/survey_dir --output outputs/header_audit.csv
+volcano audit data --output outputs/headers.csv
+volcano run data --output outputs/survey --workers 4 --no-figures
+volcano run field.fits --output outputs/custom --max-radius-arcsec 45 --config overrides.json
 ```
 
-To resume an interrupted run, re-run the same `volcano run` command pointing `--output` to the existing run directory.
+A configuration override is a JSON object containing only the settings to change. Each image has its own resolved parameters and checkpoints. Use a fresh output directory when changing code or settings. Resume an interrupted run with the same inputs and settings.
 
-## Repository Layout
+## How selection works
 
-```text
-Volcano_v7/
-├── pyproject.toml          # Package metadata & `volcano` CLI entry point
-├── configs/
-│   ├── default.json        # All pipeline, wall, and scoring thresholds
-│   └── survey_beams.json   # Verified synthesized beam overrides for archival surveys
-├── src/volcano/            # Core acyclic detection & grading package
-├── tests/                  # Synthetic positive/negative morphology & geometry tests
-└── tools/                  # Optional standalone post-processing & analysis helpers
-    ├── crossmatch/         # Multi-wavelength catalog cross-matching scripts
-    ├── visual_scoring/     # Optional local Ollama VLM visual grading helpers
-    └── figures/            # Publication schematic & figure scripts
-```
+| Stage | Implementation | Operation |
+| --- | --- | --- |
+| Image preparation | [I/O](src/volcano/io.py), [configuration](src/volcano/config.py), [background](src/volcano/background.py) | Determine the circularized beam, estimate the background and noise, and measure the spatial noise spectrum. |
+| Candidate search | [Seeding](src/volcano/seeding.py), [detector](src/volcano/detector.py) | Match harmonic filter peaks and bright intensity islands to multilevel emission envelopes. Screen seeds with a coarse circular fit. |
+| Joint fitting | [Templates](src/volcano/templates.py), [modeling](src/volcano/modeling.py) | Fit the original pixels with a local plane, compact sources and a beam-convolved shell. Compare closed rings and arc masks. Eligible seeds also receive a separate azimuthally modulated ring fit. |
+| Validation | [Wall profiles and spatial folds](src/volcano/validation.py), [decisions](src/volcano/scoring.py) | Measure the rim before and after point-source subtraction. Check signal strength, wall support, background and in-sample alternatives before the final four-fold comparison. |
+| Catalogs | [Pipeline](src/volcano/pipeline.py), [visual groups](src/volcano/visual.py) | Select competing fits, suppress duplicates within a mosaic, and split primary candidates by visual morphology. |
 
-## Outputs
+The filter radius grid scales with the beam. For recognized MeerKAT Galactic-plane mosaics the default target maximum seed radius is 60 arcsec, subject to the pixel cap and fitting margin. This is a search setting, not a cut on the final fitted radius.
 
-Each run directory contains:
+For each eligible model, the final validation pools held-out squared errors across four spatial folds. The gain against an alternative is `1 - SSE_shell / SSE_alternative`. A primary fit needs a gain of at least 0.02 against both a filled disk and the better of one or two elliptical Gaussians. The comparison is conditional on the candidate and angular support selected earlier. A gain is neither a probability nor an estimate of catalog purity. Near the beam scale, inspect compact-source residuals and the stability of the competing fits.
 
-- `catalog.csv`: Deduplicated detections across `result` and `unconfirmed_result` with Galactic coordinates `(l, b)`, angular and beam-normalized radii, wall metrics, CV gains (`precision_cv_disk_gain`, `precision_cv_blob_gain`), and `quality_tier` (`gold` / `silver` / `borderline`).
-- `result/` & `unconfirmed_result/`: Tier-separated sub-catalogs and 4-panel Galactic WCS + 8-sector polar profile PNGs.
-- `measurements.csv`: All per-tile candidate fits and exclusion reasons.
-- `manifest.json` & `configuration.json`: Resolved parameters, software versions, and run provenance.
-- `envelopes/` & `state.sqlite`: Envelope scan outputs and resumable tile-level checkpoints.
+## Reading a run
 
-## Running Tests
+| Output | Interpretation |
+| --- | --- |
+| `measurements.csv` | Selected window fits after local duplicate suppression, including rejections and cross-window duplicate flags. |
+| `catalog.csv` | Retained candidates after merging overlapping windows within this image. Cross-mosaic associations require a separate analysis. |
+| `result/catalog.csv` | Primary candidates that pass the strong evidence and prediction criteria. |
+| `result/clear/` | Primary candidates with a clearly traceable ring or arc. |
+| `result/tentative/` | Primary candidates whose ring or arc morphology remains ambiguous. |
+| `unconfirmed_result/catalog.csv` | Deferred fits that meet minimum evidence requirements but lack at least one primary criterion. They have no binary visual class. |
+| `configuration.json`, `manifest.json`, `state.sqlite` | Resolved configuration, run metadata and checkpoint state. |
+
+The two clarity folders contain subcatalogs and copies of the diagnostic PNGs when figures are enabled. They partition the primary catalog. Do not count these copies as additional detections.
+
+### Morphology and clarity
+
+The [default settings](configs/default.json) keep detection and morphology separate. The `tier` field determines catalog membership. The following annotations never promote, reject or reorder a detection.
+
+- `morphology_score` and `quality_tier` describe evidence on the full fitted ellipse. A score of 2 (clear) requires a coherent, well-defined rim before compact-source subtraction. A score of 1 (marginal) includes partial evidence or a rim supported only after subtraction. A score of 0 (unclear) indicates insufficient coherent ridge support. See `quality_flags` for the limiting criteria.
+- `visual_class` assigns primary candidates to **Clear** (`visual_score=1`) or **Tentative** (`visual_score=0`). All grade-2 candidates are clear. A marginal candidate can also be clear when the only failure is low visibility, the local two-sided contrast reaches 2.5 context scatters, and the visibility reaches 2.25 without the median brightness penalty. The recorded `visual_reason` is then `distinct_local_contrast`.
+
+The minimum normalized cavity depth for grade 2 is 0.08 and the maximum ridge roughness is 0.24. If A and W are the longest bright and weak runs as fractions of the perimeter, the visibility calculation uses `A + 0.20 * max(W - A, 0)` in place of A. The direct length and coverage tests still use the measured fractions. The two runs need not be co-located.
+
+### Reuse saved measurements
 
 ```bash
-python tests/test_morphology_controls.py
+volcano score outputs/field/measurements.csv --output outputs/rescored.csv
+volcano split-result outputs/field/result
+```
+
+Both commands accept `--config`. Scoring reuses stored fits and available fold losses. It cannot recreate missing folds, refit a different model or repeat duplicate suppression. Use `run` for those changes. `split-result` refreshes only the two clarity subdirectories of a single primary catalog, leaving the parent catalog and images intact.
+
+Older catalogs may contain Gold, Silver or Borderline quality labels. They have no one-to-one mapping to the new morphology grades. Re-measure images lacking the required profiles. The previous binary label `low_confidence` corresponds to `tentative`.
+
+## Check the installation
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest -q
 ```

@@ -85,6 +85,28 @@
       "context_contrast": 4.0
     }
   },
+  "visual": {
+    "faint_contrast_sigma": 2.5
+  },
+  "morphology": {
+    "weak_arc": 0.2,
+    "weak_beams": 2.2,
+    "min_bright_arc": 0.18,
+    "weak_coverage": 0.25,
+    "weak_sigma": 1,
+    "weak_ratio": 0.08,
+    "weak_roughness_max": 0.26,
+    "weak_mad_max": 0.35,
+    "clear_arc": 0.45,
+    "clear_coverage": 0.45,
+    "clear_sigma": 1.5,
+    "clear_ratio": 0.12,
+    "clear_cavity": 0.08,
+    "clear_roughness_max": 0.24,
+    "clear_mad_max": 0.3,
+    "clear_visibility": 2.25,
+    "weak_arc_weight": 0.2
+  },
   "scoring": {
     "weak_snr": 6.5,
     "high_snr": 8.0,

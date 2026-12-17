@@ -105,6 +105,26 @@ def validate_config(cfg: dict) -> None:
     if not 0 <= float(scoring["cv_min_gain"]) <= 1:
         raise ValueError("scoring.cv_min_gain must lie in [0, 1]")
 
+    contrast = cfg["visual"]["faint_contrast_sigma"]
+    if type(contrast) not in (int, float) or not math.isfinite(contrast) or contrast < 0:
+        raise ValueError("visual.faint_contrast_sigma must be finite and nonnegative")
+
+    shape = cfg["morphology"]
+    for key, value in shape.items():
+        if type(value) not in (float, int) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"Invalid morphology.{key}")
+        if (
+            key not in ("weak_beams", "weak_sigma", "clear_sigma", "clear_visibility")
+            and value > 1
+        ):
+            raise ValueError(f"morphology.{key} must lie in [0, 1]")
+    for field in ("arc", "coverage", "sigma", "ratio", "roughness_max", "mad_max"):
+        weak, clear = shape["weak_" + field], shape["clear_" + field]
+        if field.endswith("_max"):
+            weak, clear = clear, weak
+        if weak > clear:
+            raise ValueError(f"Non-nested morphology threshold: {field}")
+
     for key, weak_val in cfg["wall"]["weak"].items():
         high_val = cfg["wall"]["high"][key]
         if (

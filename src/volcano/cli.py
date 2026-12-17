@@ -3,6 +3,7 @@
 Subcommands:
   volcano run   <fits-or-dir>  Run ring detection on a FITS file or survey folder.
   volcano score <catalog.csv>  Re-evaluate an exported catalog with updated thresholds.
+  volcano split-result <dir>   Refresh clarity groups in a primary result directory.
   volcano audit <fits-dir>     Inspect FITS headers, WCS scales, and beam keywords.
 """
 
@@ -18,6 +19,7 @@ from volcano.io import find_fits_files, inspect_first_plane
 from volcano.pipeline import run_archive, run_image
 from volcano.scoring import rescore_catalog_rows
 from volcano.storage import dump_json, read_csv, write_csv
+from volcano.visual import split_result
 
 
 def _set_single_thread_blas() -> None:
@@ -82,6 +84,12 @@ def _cmd_score(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_split_result(args: argparse.Namespace) -> int:
+    counts = split_result(args.directory, load_config(args.config))
+    print(f"{args.directory} -> {counts}")
+    return 0
+
+
 def _cmd_audit(args: argparse.Namespace) -> int:
     files = find_fits_files(args.root)
     rows = []
@@ -127,6 +135,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_score.add_argument("--output", type=Path, required=True, help="Output CSV path")
     p_score.add_argument("--config", type=Path, help="Optional JSON scoring override")
     p_score.set_defaults(func=_cmd_score)
+
+    split = sub.add_parser("split-result", help="Group a saved result/ by visual clarity")
+    split.add_argument("directory", type=Path, help="V7 result directory containing catalog.csv")
+    split.add_argument("--config", type=Path, help="Optional JSON threshold override")
+    split.set_defaults(func=_cmd_split_result)
 
     p_audit = sub.add_parser("audit", help="Audit FITS headers and beam metadata")
     p_audit.add_argument("root", type=Path, help="Directory of FITS files")

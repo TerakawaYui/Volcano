@@ -68,6 +68,63 @@ def _longest_periodic_run(good: np.ndarray) -> int:
     return min(best, len(good))
 
 
+def _arc_metrics(
+    ds, beam, peak, inner_drop, outer_drop, offset, usable, scatter, background, field
+):
+    """Describe the whole visible ellipse, independent of fitted angular support."""
+    perimeter = float(ds.sum())
+    finite = np.isfinite(peak)
+    scale = (
+        max(1.0, float(np.percentile(peak[finite], 90)) - background)
+        if finite.any()
+        else 1.0
+    )
+    contrast = np.minimum(inner_drop, outer_drop)
+    bright = peak - background
+    strong = (
+        usable
+        & (bright >= max(2.0 * scatter, 0.25 * scale))
+        & (contrast >= max(1.0 * scatter, 0.12 * scale))
+    )
+    weak = usable & (bright >= 1.0 * scatter) & (contrast >= 0.25 * scatter)
+
+    def longest(mask):
+        # Weight by arc length and join runs crossing the angle origin.
+        if mask.all():
+            return 1.0
+        start = int(np.argmin(mask))
+        run = best = 0.0
+        for valid, length in zip(np.roll(mask, -start), np.roll(ds, -start)):
+            run = run + length if valid else 0.0
+            best = max(run, best)
+        return float(best / perimeter)
+
+    def median(values):
+        return float(np.median(values[weak])) if weak.any() else 0.0
+
+    # Compare azimuths roughly 0.8 beam apart using mean sample spacing.
+    # Normalize by the ridge P90; field P99.5 captures nearby bright sources.
+    front = np.where(finite, np.maximum(bright, 0), 0.0)
+    step = max(1, round(0.8 * beam * len(ds) / perimeter))
+    roughness = np.mean(np.abs(front - np.roll(front, step))) / scale
+    pixels = field[np.isfinite(field)]
+    high = float(np.percentile(pixels, 99.5)) - background if pixels.size else 0.0
+    weak_arc = longest(weak)
+    return dict(
+        roughness=float(roughness),
+        mid_snr=float(np.median(front)) / scatter,
+        high_ratio=scale / max(1.0, high),
+        arc_fraction=longest(strong),
+        visible_fraction=float(ds[strong].sum() / perimeter),
+        weak_arc_fraction=weak_arc,
+        weak_arc_beams=weak_arc * perimeter / beam,
+        ridge_mad=median(np.abs(offset - median(offset))) / beam,
+        contrast_sigma=median(contrast) / scatter,
+        contrast_ratio=median(contrast) / scale,
+        peak_scale=scale,
+    )
+
+
 def measure_wall(raw: np.ndarray, row: dict, beam: float) -> dict:
     """Sample center-safe outward normal profiles around the fitted ellipse."""
     original, residual = reconstruct_fields(raw, row, beam)
@@ -180,6 +237,18 @@ def measure_wall(raw: np.ndarray, row: dict, beam: float) -> dict:
 
     retention = np.maximum(peak, 0.0) / np.maximum(raw_peak, 1e-8)
     return dict(
+        **_arc_metrics(
+            ds,
+            beam,
+            peak,
+            inner_drop,
+            outer_drop,
+            offsets[peak_index],
+            finite & local_peak,
+            context_scatter,
+            context_center,
+            residual,
+        ),
         wall_center_safe=True,
         wall_inward_clipped_fraction=float(np.mean(safe_offsets != offsets[None, :])),
         wall_fraction=float(np.sum(ds[good]) / perimeter),
@@ -228,6 +297,22 @@ def measure_original_wall(raw: np.ndarray, row: dict, beam: float) -> dict:
     measured = measure_wall(raw, before, beam)
     original, _ = reconstruct_fields(raw, row, beam)
     return dict(
+        **{
+            "original_" + key: measured[key]
+            for key in (
+                "arc_fraction",
+                "visible_fraction",
+                "weak_arc_fraction",
+                "weak_arc_beams",
+                "roughness",
+                "mid_snr",
+                "high_ratio",
+                "ridge_mad",
+                "contrast_sigma",
+                "contrast_ratio",
+                "peak_scale",
+            )
+        },
         original_wall_fraction=measured["wall_fraction"],
         original_wall_inner_drop=measured["wall_inner_drop"],
         original_wall_outer_drop=measured["wall_outer_drop"],

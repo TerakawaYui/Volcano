@@ -14,7 +14,7 @@ import numpy as np
 from volcano.background import estimate_background, estimate_noise_psd
 from volcano.config import load_config
 from volcano.modeling import LocalFit, fit_modulated_ring, fit_ring_modes
-from volcano.scoring import check_cv_prerequisites, evaluate_baseline_gate, grade_candidate
+from volcano.scoring import grade_candidate
 from volcano.seeding import EnvelopeIndex, propose_seeds
 from volcano.validation import compare_nonring_cv, measure_original_wall, measure_wall
 
@@ -101,16 +101,13 @@ def _assess_and_grade(
         radius_beams=float(row["r"] / beam),
     )
 
-    base = evaluate_baseline_gate(row, cfg)
-    if base["tier"] == "result" and not check_cv_prerequisites(row, cfg):
+    def validate():
         try:
-            row.update(compare_nonring_cv(raw, row, beam, cfg["detection"]))
+            return compare_nonring_cv(raw, row, beam, cfg["detection"])
         except Exception as error:
-            row["precision_control_error"] = repr(error)
-    else:
-        row["precision_control_error"] = "not_attempted_common_evidence_gate"
+            return {"precision_control_error": repr(error)}
 
-    row.update(grade_candidate(row, cfg))
+    row.update(grade_candidate(row, cfg, validate=validate))
     return row
 
 
@@ -189,19 +186,13 @@ def _select_best_model(
         ):
             row["original_wall_veto"] = True
 
-    for row in choices:
         _assess_and_grade(raw, row, beam, cfg)
 
     level = {"excluded": 0, "unconfirmed_result": 1, "result": 2}
 
     def model_rank(row: dict):
-        tier = (
-            "excluded"
-            if row.get("original_wall_veto", False)
-            else grade_candidate(row, cfg)["tier"]
-        )
         return (
-            level[tier],
+            level[row["tier"]],
             row.get("model_family") == "modulated_full_ring",
             row["shell_snr"],
         )
@@ -210,11 +201,7 @@ def _select_best_model(
     chosen["alternative_model_summary"] = [
         dict(
             family=r.get("model_family", r["support_mode"]),
-            tier=(
-                "excluded"
-                if r.get("original_wall_veto", False)
-                else grade_candidate(r, cfg)["tier"]
-            ),
+            tier=r["tier"],
             snr=r["shell_snr"],
         )
         for r in choices

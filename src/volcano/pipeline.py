@@ -26,7 +26,8 @@ from volcano.config import (
 )
 from volcano.detector import detect_window
 from volcano.io import FitsImage, find_fits_files
-from volcano.scoring import grade_candidate
+from volcano.scoring import grade_candidate, visual_grade
+from volcano.visual import FIELDS as VISUAL_FIELDS, export_groups
 from volcano.seeding import (
     EnvelopeCandidate,
     EnvelopeIndex,
@@ -426,11 +427,15 @@ def export_catalog(
                 radius_beams=float(row["r"] / image.beam_fwhm_px),
             )
 
+    primary = [r for r in kept if r["tier"] == "result"]
+    for row in primary:
+        row.update(visual_grade(row, cfg))
     catalog_columns = (
         sorted(set().union(*(set(r) for r in kept)))
         if kept
-        else ["rank", "candidate_id", "tier"]
+        else ["rank", "candidate_id", "tier", "quality_tier", "morphology_score", "quality_flags"]
     )
+    catalog_columns = list(dict.fromkeys([*catalog_columns, *VISUAL_FIELDS]))
     write_csv(output / "catalog.csv", kept, catalog_columns)
     for group in ("result", "unconfirmed_result"):
         write_csv(
@@ -483,10 +488,13 @@ def export_catalog(
                     dest, raw, fit, image.beam_fwhm_px, row, origin, cfg, image.wcs
                 )
 
+    visual_counts = export_groups(output / "result", primary, catalog_columns, figures=render)
     return dict(
         proposals=proposals,
         candidates=candidates,
-        result=sum(r["tier"] == "result" for r in kept),
+        result=len(primary),
+        visual_counts=visual_counts,
+        morphology_counts=dict(Counter(str(r["morphology_score"]) for r in kept)),
         quality_tiers=dict(
             Counter(
                 r.get("quality_tier", "unspecified")
