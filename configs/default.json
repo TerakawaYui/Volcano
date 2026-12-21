@@ -1,5 +1,5 @@
 {
-  "schema_version": 7,
+  "schema_version": 8,
   "envelopes": {
     "seed": 20261016,
     "tile_size": 128,
@@ -73,60 +73,33 @@
       "retention": 0.25,
       "sagitta_beams": 0.15,
       "context_contrast": 2.5
-    },
-    "high": {
-      "fraction": 0.65,
-      "run_beams": 3.5,
-      "peak": 3.0,
-      "inner_drop": 1.0,
-      "outer_drop": 1.5,
-      "retention": 0.5,
-      "sagitta_beams": 0.35,
-      "context_contrast": 4.0
     }
   },
-  "visual": {
-    "faint_contrast_sigma": 2.5
-  },
   "morphology": {
-    "weak_arc": 0.2,
-    "weak_beams": 2.2,
-    "min_bright_arc": 0.18,
-    "weak_coverage": 0.25,
-    "weak_sigma": 1,
-    "weak_ratio": 0.08,
-    "weak_roughness_max": 0.26,
-    "weak_mad_max": 0.35,
-    "clear_arc": 0.45,
-    "clear_coverage": 0.45,
-    "clear_sigma": 1.5,
-    "clear_ratio": 0.12,
-    "clear_cavity": 0.08,
-    "clear_roughness_max": 0.24,
-    "clear_mad_max": 0.3,
-    "clear_visibility": 2.25,
-    "weak_arc_weight": 0.2
+    "coverage": 0.45,
+    "arc": 0.25,
+    "depth": 0.08
   },
   "scoring": {
     "weak_snr": 6.5,
     "high_snr": 8.0,
     "weak_arc_beams": 1.8,
-    "high_arc_beams": 2.5,
     "weak_flat_max": 0.15,
     "weak_clump_max": 0.3,
-    "high_flat_max": -0.02,
-    "high_clump_max": 0.02,
-    "high_background_shift_max": 2.5,
     "cv_min_gain": 0.02,
-    "gold_min_radius_beams": 1.0,
-    "gold_min_snr": 10.0,
-    "gold_min_blob_gain": 0.12,
-    "gold_cavity_override": 3.5,
-    "gold_inner_drop_override": 3.0,
-    "gold_arc_min_participation": 48.0,
-    "borderline_subbeam_blob_gain": 0.15,
-    "borderline_sparse_arc_participation": 44.0,
-    "borderline_low_snr_arc": 10.5,
-    "demote_borderline_to_unconfirmed": false
+    "contrast": 4.0,
+    "closed_contrast": 3.5,
+    "wall_fraction": 0.65,
+    "inner_drop": 1.0,
+    "run_beams": 3.5,
+    "clump_max": 0.02,
+    "disk_floor": -0.1,
+    "blob_floor": -1.0
+  },
+  "contested": {
+    "run_beams": 5.0,
+    "arc_fraction": 0.6666666666666666,
+    "roughness": 0.2,
+    "contrast_ratio": 0.12
   }
 }

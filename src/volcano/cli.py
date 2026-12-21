@@ -1,8 +1,7 @@
-"""Cross-platform command-line interface for Volcano V7.
+"""Cross-platform command-line interface for Volcano V8.
 
 Subcommands:
   volcano run   <fits-or-dir>  Run ring detection on a FITS file or survey folder.
-  volcano score <catalog.csv>  Re-evaluate an exported catalog with updated thresholds.
   volcano split-result <dir>   Refresh clarity groups in a primary result directory.
   volcano audit <fits-dir>     Inspect FITS headers, WCS scales, and beam keywords.
 """
@@ -10,15 +9,13 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 import os
 from pathlib import Path
 
 from volcano.config import load_config, resolve_beam_override
 from volcano.io import find_fits_files, inspect_first_plane
 from volcano.pipeline import run_archive, run_image
-from volcano.scoring import rescore_catalog_rows
-from volcano.storage import dump_json, read_csv, write_csv
+from volcano.storage import dump_json, write_csv
 from volcano.visual import split_result
 
 
@@ -70,22 +67,19 @@ def _cmd_run(args: argparse.Namespace) -> int:
     return 0 if report["status"] == "complete" else 2
 
 
-def _cmd_score(args: argparse.Namespace) -> int:
-    config = load_config(args.config)
-    rows = read_csv(args.catalog)
-    rescored = rescore_catalog_rows(rows, config)
-    write_csv(args.output, rescored)
+def _cmd_replay(args: argparse.Namespace) -> int:
+    from volcano.replay import replay
 
-    tiers = Counter(r["tier"] for r in rescored)
-    qt = Counter(r["quality_tier"] for r in rescored if r["tier"] == "result")
-    print(f"Rescored {len(rescored)} rows -> {args.output}")
-    print(f"  tiers: {dict(tiers)}")
-    print(f"  quality_tiers (result): {dict(qt)}")
+    if args.workers < 1:
+        raise SystemExit("--workers must be positive")
+    _set_single_thread_blas()
+    print(replay(args.source, args.output, render=not args.no_figures,
+                 config=load_config(args.config), workers=args.workers))
     return 0
 
 
 def _cmd_split_result(args: argparse.Namespace) -> int:
-    counts = split_result(args.directory, load_config(args.config))
+    counts = split_result(args.directory)
     print(f"{args.directory} -> {counts}")
     return 0
 
@@ -113,7 +107,7 @@ def _cmd_audit(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="volcano",
-        description="Volcano V7: training-free Galactic radio ring detection pipeline.",
+        description="Volcano V8: training-free Galactic radio ring detection pipeline.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -128,17 +122,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--no-figures", action="store_true", help="Skip diagnostic PNGs")
     p_run.set_defaults(func=_cmd_run)
 
-    p_score = sub.add_parser(
-        "score", help="Re-evaluate an exported catalog.csv under updated scoring rules"
-    )
-    p_score.add_argument("catalog", type=Path, help="Input catalog.csv or measurements.csv")
-    p_score.add_argument("--output", type=Path, required=True, help="Output CSV path")
-    p_score.add_argument("--config", type=Path, help="Optional JSON scoring override")
-    p_score.set_defaults(func=_cmd_score)
+    replay = sub.add_parser("replay", help="Revalidate a complete V7 fit checkpoint")
+    replay.add_argument("source", type=Path)
+    replay.add_argument("--output", type=Path, required=True)
+    replay.add_argument("--no-figures", action="store_true")
+    replay.add_argument("--workers", type=int, default=4)
+    replay.add_argument("--config", type=Path)
+    replay.set_defaults(func=_cmd_replay)
 
     split = sub.add_parser("split-result", help="Group a saved result/ by visual clarity")
-    split.add_argument("directory", type=Path, help="V7 result directory containing catalog.csv")
-    split.add_argument("--config", type=Path, help="Optional JSON threshold override")
+    split.add_argument("directory", type=Path, help="V8 result directory containing catalog.csv")
     split.set_defaults(func=_cmd_split_result)
 
     p_audit = sub.add_parser("audit", help="Audit FITS headers and beam metadata")

@@ -14,7 +14,9 @@ from pathlib import Path
 
 import numpy as np
 
-PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+PACKAGE_ROOT = Path(__file__).resolve().parent
+if not (PACKAGE_ROOT / "configs").is_dir():
+    PACKAGE_ROOT = PACKAGE_ROOT.parents[1]
 DEFAULT_CONFIG_PATH = PACKAGE_ROOT / "configs" / "default.json"
 DEFAULT_BEAM_MAP_PATH = PACKAGE_ROOT / "configs" / "survey_beams.json"
 
@@ -33,7 +35,7 @@ def _deep_merge(base: dict, override: dict) -> None:
 
 
 def load_config(path: str | Path | None = None) -> dict:
-    """Load default V7 parameters, apply optional JSON overrides, and validate."""
+    """Load default V8 parameters, apply optional JSON overrides, and validate."""
     cfg = json.loads(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
     if path is not None:
         override = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -96,47 +98,28 @@ def validate_config(cfg: dict) -> None:
     if not math.isfinite(mod["min_original_cavity"]) or mod["min_original_cavity"] < 0:
         raise ValueError("Invalid modulated_ring.min_original_cavity")
 
-    for field in ("snr", "arc_beams"):
-        if not 0 < scoring["weak_" + field] <= scoring["high_" + field]:
-            raise ValueError(f"Non-nested scoring threshold: {field}")
-    for field in ("flat_max", "clump_max"):
-        if scoring["high_" + field] > scoring["weak_" + field]:
-            raise ValueError(f"Non-nested scoring competitor threshold: {field}")
-    if not 0 <= float(scoring["cv_min_gain"]) <= 1:
-        raise ValueError("scoring.cv_min_gain must lie in [0, 1]")
-
-    contrast = cfg["visual"]["faint_contrast_sigma"]
-    if type(contrast) not in (int, float) or not math.isfinite(contrast) or contrast < 0:
-        raise ValueError("visual.faint_contrast_sigma must be finite and nonnegative")
-
-    shape = cfg["morphology"]
-    for key, value in shape.items():
-        if type(value) not in (float, int) or not math.isfinite(value) or value < 0:
-            raise ValueError(f"Invalid morphology.{key}")
-        if (
-            key not in ("weak_beams", "weak_sigma", "clear_sigma", "clear_visibility")
-            and value > 1
-        ):
-            raise ValueError(f"morphology.{key} must lie in [0, 1]")
-    for field in ("arc", "coverage", "sigma", "ratio", "roughness_max", "mad_max"):
-        weak, clear = shape["weak_" + field], shape["clear_" + field]
-        if field.endswith("_max"):
-            weak, clear = clear, weak
-        if weak > clear:
-            raise ValueError(f"Non-nested morphology threshold: {field}")
-
-    for key, weak_val in cfg["wall"]["weak"].items():
-        high_val = cfg["wall"]["high"][key]
-        if (
-            not all(
-                isinstance(v, (int, float)) and math.isfinite(v) and v >= 0
-                for v in (weak_val, high_val)
-            )
-            or high_val < weak_val
-        ):
-            raise ValueError(f"Non-nested wall threshold: {key}")
-        if key in ("fraction", "retention") and high_val > 1:
-            raise ValueError(f"Wall {key} cannot exceed 1.0")
+    if cfg["schema_version"] != 8:
+        raise ValueError("Expected V8 configuration")
+    for section in ("scoring", "wall", "contested", "morphology"):
+        values = cfg[section] if section != "wall" else cfg["wall"]["weak"]
+        for key, value in values.items():
+            if type(value) not in (float, int) or not math.isfinite(value):
+                raise ValueError(f"Invalid {section}.{key}")
+            if key.endswith("_floor"):
+                if value > 0:
+                    raise ValueError(f"Invalid {section}.{key}")
+            elif value < 0 or (value > 1 and (
+                section == "morphology" or key in {"fraction", "wall_fraction", "retention",
+                "arc_fraction", "roughness", "contrast_ratio", "cv_min_gain"})):
+                raise ValueError(f"Invalid {section}.{key}")
+    weak = cfg["wall"]["weak"]
+    if not (0 < scoring["weak_snr"] <= scoring["high_snr"]
+            and weak["context_contrast"] <= scoring["closed_contrast"] <= scoring["contrast"]
+            and weak["fraction"] <= scoring["wall_fraction"]
+            and weak["run_beams"] <= scoring["run_beams"] <= cfg["contested"]["run_beams"]
+            and weak["inner_drop"] <= scoring["inner_drop"]
+            and scoring["clump_max"] <= scoring["weak_clump_max"]):
+        raise ValueError("Inconsistent detection thresholds")
 
 
 def is_meerkat_galactic_plane(metadata: dict) -> bool:

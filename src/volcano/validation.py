@@ -272,20 +272,26 @@ def measure_wall(raw: np.ndarray, row: dict, beam: float) -> dict:
     )
 
 
-def measure_cavity_depth(original: np.ndarray, row: dict) -> float:
-    """Median wall-to-interior contrast ([0.8r, 1.2r] minus < 0.3r) in noise units."""
+def cavity_profile(original: np.ndarray, row: dict) -> dict:
+    """Use bilinear interpolation only for tiny but sampled apertures."""
     yy, xx = np.indices(original.shape)
-    x0, y0 = row["_origin"]
-    rho = elliptical_radius(xx + x0, yy + y0, row["x"], row["y"], row["e1"], row["e2"])
-    inner = original[(rho < 0.3 * row["r"]) & np.isfinite(original)]
-    wall = original[
-        (rho > 0.8 * row["r"]) & (rho < 1.2 * row["r"]) & np.isfinite(original)
-    ]
-    return (
-        float(np.median(wall) - np.median(inner))
-        if len(inner) >= 3 and len(wall) >= 10
-        else 0.0
-    )
+    cx, cy = row["x"] - row["_origin"][0], row["y"] - row["_origin"][1]
+    rho = elliptical_radius(xx, yy, cx, cy, row["e1"], row["e2"]) / row["r"]
+    inner = original[(rho < .3) & np.isfinite(original)]
+    wall = original[(rho > .8) & (rho < 1.2) & np.isfinite(original)]
+    depth, method = None, "insufficient"
+    if len(wall) >= 10 and len(inner):
+        if len(inner) < 3:
+            center = map_coordinates(original, [[cy], [cx]], order=1,
+                                     mode="constant", cval=np.nan, output=float)[0]
+            method = "interpolated_center"
+        else:
+            center, method = np.median(inner), "aperture_median"
+        if np.isfinite(center):
+            depth = float(np.median(wall) - center)
+        else:
+            method = "insufficient"
+    return dict(original_cavity_depth=depth, central_pixels=len(inner), depth_method=method)
 
 
 def measure_original_wall(raw: np.ndarray, row: dict, beam: float) -> dict:
@@ -316,7 +322,7 @@ def measure_original_wall(raw: np.ndarray, row: dict, beam: float) -> dict:
         original_wall_fraction=measured["wall_fraction"],
         original_wall_inner_drop=measured["wall_inner_drop"],
         original_wall_outer_drop=measured["wall_outer_drop"],
-        original_cavity_depth=measure_cavity_depth(original, row),
+        **cavity_profile(original, row),
     )
 
 

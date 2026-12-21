@@ -210,12 +210,9 @@ def save_diagnostic_figures(
     profile.set_xlabel("Elliptical radius [arcsec]")
     profile.set_ylabel("Intensity / local noise")
 
-    qtier = row.get("quality_tier", "")
     tier_tag = row["tier"]
-    if row.get("morphology_score") is not None:
-        tier_tag += f" | shape {row['morphology_score']} ({qtier})"
-    elif qtier and row["tier"] == "result":
-        tier_tag += f" ({qtier})"
+    if tier_tag == "result":
+        tier_tag += f" / {row['visual_class']} | CV {row['cv_status']}"
     fig.suptitle(
         f"rank {row['rank']} | {tier_tag} | {fit['support_mode']} | "
         f"l={row['fitted_gal_lon_deg']:.4f}, b={row['fitted_gal_lat_deg']:.4f}\n"

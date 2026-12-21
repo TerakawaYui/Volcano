@@ -112,6 +112,9 @@ def test_synthetic_positive_and_negative_controls() -> None:
         index = EnvelopeIndex([c.row() for c in envelopes])
         out = detect_window(raw, beam, cfg, index, origin=(0, 0))
         confirmed = [c for c in out["candidates"] if c["tier"] == "result"]
+        for row in confirmed:
+            assert row["detection_passed"]
+            assert row["visual_class"] in ("clear", "tentative")
         if kind in ("ring", "modulated_ring"):
             assert len(confirmed) >= 1, f"Expected ring detection for {kind}"
         else:

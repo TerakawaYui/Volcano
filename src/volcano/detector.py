@@ -14,7 +14,7 @@ import numpy as np
 from volcano.background import estimate_background, estimate_noise_psd
 from volcano.config import load_config
 from volcano.modeling import LocalFit, fit_modulated_ring, fit_ring_modes
-from volcano.scoring import grade_candidate
+from volcano.scoring import grade_candidate, priority as evidence_priority
 from volcano.seeding import EnvelopeIndex, propose_seeds
 from volcano.validation import compare_nonring_cv, measure_original_wall, measure_wall
 
@@ -89,13 +89,13 @@ def _assess_and_grade(
     """Run 4-fold spatial-block CV if baseline gates pass, then grade."""
     for key in list(row):
         if key.startswith("precision_cv_") or key in (
+            "precision_control_error",
             "precision_fold_losses",
             "precision_best_nonring_blob",
         ):
             row.pop(key)
 
     row.update(
-        precision_checked=True,
         precision_version="center_safe_nonring_v1",
         beam_fwhm_px=float(beam),
         radius_beams=float(row["r"] / beam),
@@ -104,9 +104,11 @@ def _assess_and_grade(
     def validate():
         try:
             return compare_nonring_cv(raw, row, beam, cfg["detection"])
-        except Exception as error:
+        except (ValueError, RuntimeError, ArithmeticError, np.linalg.LinAlgError) as error:
             return {"precision_control_error": repr(error)}
 
+    depth, scale = row["original_cavity_depth"], row["original_peak_scale"]
+    row["relative_depth"] = depth / scale if depth is not None and scale > 0 else None
     row.update(grade_candidate(row, cfg, validate=validate))
     return row
 
@@ -150,6 +152,7 @@ def _select_best_model(
         and reference["original_wall_fraction"] >= mod_cfg["min_original_fraction"]
         and reference["original_wall_inner_drop"] >= cfg["wall"]["weak"]["inner_drop"]
         and reference["original_wall_outer_drop"] >= cfg["wall"]["weak"]["outer_drop"]
+        and reference["original_cavity_depth"] is not None
         and reference["original_cavity_depth"] >= mod_cfg["min_original_cavity"]
     ):
         attempted = True
@@ -175,27 +178,18 @@ def _select_best_model(
             extra.update(measure_original_wall(raw, extra, beam))
             if (
                 extra["original_wall_fraction"] >= mod_cfg["min_original_fraction"]
+                and extra["original_cavity_depth"] is not None
                 and extra["original_cavity_depth"] >= mod_cfg["min_original_cavity"]
             ):
                 choices.append(extra)
 
     for row in choices:
-        if (
-            row["original_wall_fraction"] < mod_cfg["min_original_weak_fraction"]
-            or row["original_wall_inner_drop"] < 0.25
-        ):
-            row["original_wall_veto"] = True
-
         _assess_and_grade(raw, row, beam, cfg)
 
-    level = {"excluded": 0, "unconfirmed_result": 1, "result": 2}
-
     def model_rank(row: dict):
-        return (
-            level[row["tier"]],
-            row.get("model_family") == "modulated_full_ring",
-            row["shell_snr"],
-        )
+        return (row["tier"] != "excluded", row["tier"] == "result",
+                row.get("cv_preferred", False),
+                row.get("model_family") == "modulated_full_ring", row["shell_snr"])
 
     chosen = max(choices, key=model_rank)
     chosen["alternative_model_summary"] = [
@@ -211,20 +205,8 @@ def _select_best_model(
 
 def deduplicate_local_fits(fitted: list[dict], beam: float) -> list[dict]:
     """Suppress overlapping fits within a search window, keeping higher-grade rings."""
-    levels = {"result": 0, "unconfirmed_result": 1, "excluded": 2}
-
     def priority(row: dict):
-        gains = [row.get("precision_cv_disk_gain"), row.get("precision_cv_blob_gain")]
-        margin = min(
-            (
-                float(v)
-                if isinstance(v, (int, float, np.integer, np.floating))
-                and np.isfinite(v)
-                else -1e30
-            )
-            for v in gains
-        )
-        return levels.get(row.get("tier"), 2), -margin, -row["shell_snr"]
+        return (row["tier"] == "excluded", *evidence_priority(row))
 
     kept: list[dict] = []
     for row in sorted(fitted, key=priority):

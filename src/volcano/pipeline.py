@@ -9,7 +9,6 @@ import csv
 import hashlib
 import importlib.metadata
 import json
-import math
 from pathlib import Path
 import sqlite3
 import time
@@ -19,6 +18,7 @@ import numpy as np
 from threadpoolctl import threadpool_limits
 
 from volcano.config import (
+    validate_config,
     DEFAULT_BEAM_MAP_PATH,
     load_config,
     resolve_beam_override,
@@ -26,7 +26,8 @@ from volcano.config import (
 )
 from volcano.detector import detect_window
 from volcano.io import FitsImage, find_fits_files
-from volcano.scoring import grade_candidate, visual_grade
+from volcano.scoring import grade_candidate
+from volcano.dedup import deduplicate_candidates, support_points
 from volcano.visual import FIELDS as VISUAL_FIELDS, export_groups
 from volcano.seeding import (
     EnvelopeCandidate,
@@ -55,6 +56,9 @@ _CORE_FILES = [
         "modeling.py",
         "validation.py",
         "scoring.py",
+        "dedup.py",
+        "plots.py",
+        "visual.py",
         "detector.py",
         "storage.py",
         "pipeline.py",
@@ -335,54 +339,46 @@ def _tile_records(tile: dict, cfg: dict):
         yield row
 
 
-def deduplicate_candidates(
-    rows: list[dict], beam: float
-) -> tuple[list[dict], dict[int, int]]:
-    """Merge duplicate detections across overlapping windows via spatial hashing."""
+def _render_tile(task):
+    from volcano.plots import save_diagnostic_figures
 
-    def priority(row: dict):
-        gains = [row.get("precision_cv_disk_gain"), row.get("precision_cv_blob_gain")]
-        margin = min(
-            float(v) if isinstance(v, (int, float)) and math.isfinite(v) else -1e30
-            for v in gains
-        )
-        return (row["tier"] != "result", -margin, -row["shell_snr"], row["rank"])
+    tile, items, output = task
+    raw, origin = read_context_window(_worker_image, *tile["core_start"],
+                                      _worker_cfg["detection"])
+    for row in items:
+        fit = tile["candidates"][row["local_candidate_index"]]
+        dest = output / row["tier"] / f"rank_{row['rank']}.png"
+        save_diagnostic_figures(dest, raw, fit, _worker_image.beam_fwhm_px, row,
+                                origin, _worker_cfg, _worker_image.wcs)
+    return len(items)
 
-    ordered = sorted(rows, key=priority)
-    cell = max(beam, 1.0)
-    buckets: dict[tuple[int, int], list[dict]] = defaultdict(list)
-    kept: list[dict] = []
-    duplicates: dict[int, int] = {}
 
-    for row in ordered:
-        x, y, r = row["fitted_center_x"], row["fitted_center_y"], row["r"]
-        key = (math.floor(x / cell), math.floor(y / cell))
-        match = None
-        for dy in range(-2, 3):
-            for dx in range(-2, 3):
-                for other in buckets[(key[0] + dx, key[1] + dy)]:
-                    tolerance = min(0.45 * min(r, other["r"]), 1.5 * beam)
-                    if (
-                        0.70 <= r / other["r"] <= 1.40
-                        and math.hypot(
-                            x - other["fitted_center_x"], y - other["fitted_center_y"]
-                        )
-                        <= tolerance
-                    ):
-                        match = other
-                        break
-                if match is not None:
-                    break
-            if match is not None:
-                break
+def _init_renderer(path, beam, cfg):
+    global _worker_cfg
+    _init_envelope_worker(path, beam)
+    _worker_cfg = cfg
 
-        if match is None:
-            kept.append(row)
-            buckets[key].append(row)
-        else:
-            duplicates[row["rank"]] = match["rank"]
 
-    return kept, duplicates
+def _render(db, image, output, cfg, kept, workers):
+    by_tile = defaultdict(list)
+    for row in kept:
+        dest = output / row["tier"]
+        if all((dest / f"rank_{row['rank']}{suffix}.png").is_file()
+               for suffix in ("", "_directions")):
+            continue
+        by_tile[row["tile_id"]].append(row)
+    if not by_tile:
+        return
+    with ProcessPoolExecutor(max_workers=workers, initializer=_init_renderer,
+                             initargs=(image.path, image.beam_arcsec, cfg)) as pool:
+        futures = []
+        for tile_id, items in by_tile.items():
+            payload = db.execute("SELECT payload FROM tiles WHERE id=?", (tile_id,)).fetchone()[0]
+            futures.append(pool.submit(_render_tile, (json.loads(payload), items, output)))
+        for i, future in enumerate(as_completed(futures), 1):
+            future.result()
+            if i % 100 == 0:
+                print(f"Figures {i}/{len(futures)} windows", flush=True)
 
 
 def export_catalog(
@@ -391,10 +387,11 @@ def export_catalog(
     output: Path,
     cfg: dict,
     render: bool = True,
+    workers: int = 3,
 ) -> dict:
     """Export deduplicated catalogs, full measurement table, and diagnostic PNGs."""
     accepted = []
-    counts: Counter = Counter()
+    points = {}
     reasons: Counter = Counter()
     columns: set[str] = set()
     proposals = 0
@@ -406,13 +403,17 @@ def export_catalog(
         for row in _tile_records(tile, cfg):
             candidates += 1
             columns.update(row)
-            counts[row["tier"]] += 1
             if row["tier"] == "excluded":
                 reasons[row["reason"]] += 1
             else:
                 accepted.append(row)
+                fit = tile["candidates"][row["local_candidate_index"]]
+                points[row["rank"]] = support_points(row, fit)
 
-    kept, duplicates = deduplicate_candidates(accepted, image.beam_fwhm_px)
+    kept, duplicates = deduplicate_candidates(accepted, image.beam_fwhm_px, points)
+    write_csv(output / "duplicate" / "catalog.csv",
+              [dict(rank=k, **v) for k, v in sorted(duplicates.items())],
+              ["rank", "duplicate_of_rank", "match", "rim_overlap", "separation_beams"])
     if kept:
         lon, lat = image.galactic(
             np.array([r["fitted_center_x"] for r in kept]),
@@ -428,12 +429,10 @@ def export_catalog(
             )
 
     primary = [r for r in kept if r["tier"] == "result"]
-    for row in primary:
-        row.update(visual_grade(row, cfg))
     catalog_columns = (
         sorted(set().union(*(set(r) for r in kept)))
         if kept
-        else ["rank", "candidate_id", "tier", "quality_tier", "morphology_score", "quality_flags"]
+        else ["rank", "candidate_id", "tier", "detection_passed", "cv_status", "reason"]
     )
     catalog_columns = list(dict.fromkeys([*catalog_columns, *VISUAL_FIELDS]))
     write_csv(output / "catalog.csv", kept, catalog_columns)
@@ -456,7 +455,7 @@ def export_catalog(
         for (payload,) in db.execute("SELECT payload FROM tiles ORDER BY id"):
             for row in _tile_records(json.loads(payload), cfg):
                 row.update(
-                    duplicate_of_rank=duplicates.get(row["rank"], ""),
+                    duplicate_of_rank=duplicates.get(row["rank"], {}).get("duplicate_of_rank", ""),
                     final_tier=(
                         "duplicate" if row["rank"] in duplicates else row["tier"]
                     ),
@@ -464,29 +463,7 @@ def export_catalog(
                 writer.writerow(row)
 
     if render and kept:
-        from volcano.plots import save_diagnostic_figures
-
-        by_tile: dict[int, list[dict]] = defaultdict(list)
-        for row in kept:
-            by_tile[row["tile_id"]].append(row)
-
-        for tile_id, items in sorted(by_tile.items()):
-            payload = db.execute(
-                "SELECT payload FROM tiles WHERE id=?", (tile_id,)
-            ).fetchone()[0]
-            tile = json.loads(payload)
-            raw, origin = read_context_window(
-                image, *tile["core_start"], cfg["detection"]
-            )
-            for row in items:
-                dest = output / row["tier"] / f"rank_{row['rank']}.png"
-                dirs = output / row["tier"] / f"rank_{row['rank']}_directions.png"
-                if dest.exists() and dirs.exists():
-                    continue
-                fit = tile["candidates"][row["local_candidate_index"]]
-                save_diagnostic_figures(
-                    dest, raw, fit, image.beam_fwhm_px, row, origin, cfg, image.wcs
-                )
+        _render(db, image, output, cfg, kept, workers)
 
     visual_counts = export_groups(output / "result", primary, catalog_columns, figures=render)
     return dict(
@@ -494,14 +471,8 @@ def export_catalog(
         candidates=candidates,
         result=len(primary),
         visual_counts=visual_counts,
-        morphology_counts=dict(Counter(str(r["morphology_score"]) for r in kept)),
-        quality_tiers=dict(
-            Counter(
-                r.get("quality_tier", "unspecified")
-                for r in kept
-                if r["tier"] == "result"
-            )
-        ),
+        model_counts=dict(Counter(r["cv_status"] for r in primary)),
+        cv_errors=sum(r["cv_status"] == "unavailable" for r in accepted),
         unconfirmed_result=sum(r["tier"] == "unconfirmed_result" for r in kept),
         duplicates=len(duplicates),
         exclusion_reasons=dict(reasons),
@@ -518,14 +489,17 @@ def run_image(
     render: bool = True,
     max_radius_arcsec: float | None = None,
 ) -> dict:
-    """Run the full Volcano V7 pipeline on a single FITS image."""
+    """Run the full Volcano V8 pipeline on a single FITS image."""
     config = config or load_config()
+    validate_config(config)
+    if workers < 1:
+        raise ValueError("workers must be positive")
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
 
     if (output / "manifest.json").exists():
         previous = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
-        if previous.get("method") != "volcano_v7":
+        if previous.get("method") != "volcano_v8":
             raise ValueError(
                 "Output directory belongs to a different pipeline version; use a new path"
             )
@@ -576,7 +550,7 @@ def run_image(
         pending = [w for w in all_windows if w[0] not in complete]
 
         base = metadata | dict(
-            method="volcano_v7",
+            method="volcano_v8",
             signature=sig,
             config=resolved,
             environment=environment,
@@ -636,7 +610,7 @@ def run_image(
                         active[pool.submit(_search_worker, nxt)] = nxt[0]
 
         with FitsImage(fits_path, beam_arcsec) as image:
-            report = export_catalog(db, image, output, resolved, render)
+            report = export_catalog(db, image, output, resolved, render, workers)
 
         statuses = Counter(
             json.loads(p)["status"] for (p,) in db.execute("SELECT payload FROM tiles")
@@ -663,7 +637,7 @@ def run_archive(
     render: bool = True,
     max_radius_arcsec: float | None = None,
 ) -> list[dict]:
-    """Run Volcano V7 sequentially over every FITS image under ``root``."""
+    """Run Volcano V8 sequentially over every FITS image under ``root``."""
     root = Path(root).resolve(strict=True)
     output = Path(output).resolve()
     config = config or load_config()

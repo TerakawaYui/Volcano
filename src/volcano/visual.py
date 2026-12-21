@@ -7,7 +7,7 @@ import shutil
 from collections import Counter
 from pathlib import Path
 
-from volcano.scoring import _coerce_csv_row, evaluate_quality_tier, visual_grade
+from volcano.scoring import VERSION
 from volcano.storage import read_csv, write_csv
 
 GROUPS = ("clear", "tentative")
@@ -18,12 +18,9 @@ def export_groups(
     root: Path, rows: list[dict], columns: list[str], *, figures: bool
 ) -> dict[str, int]:
     """Keep the existing flat layout for atlas tools and publish browsable copies."""
-    # Relabel saved pre-freeze catalog rows without modifying the parent table.
-    rows = [
-        row | {"visual_class": "tentative"}
-        if row["visual_class"] == "low_confidence" else row
-        for row in rows
-    ]
+    if any(r.get("tier") != "result" or r.get("visual_class") not in GROUPS
+           or r.get("detection_passed") not in (True, "True") for r in rows):
+        raise ValueError("Expected only graded V8 detections")
     counts = Counter(row["visual_class"] for row in rows)
     columns = list(dict.fromkeys([*columns, *FIELDS]))
     for group in GROUPS:
@@ -38,7 +35,7 @@ def export_groups(
             for suffix in (".png", "_directions.png"):
                 src = root / f"rank_{rank}{suffix}"
                 if not src.is_file():
-                    continue
+                    raise FileNotFoundError(src)
                 for group in GROUPS:
                     dest = root / group / src.name
                     if dest.is_symlink():
@@ -59,8 +56,8 @@ def export_groups(
     return {group: counts[group] for group in GROUPS}
 
 
-def split_result(root: Path, cfg: dict) -> dict[str, int]:
-    """Re-evaluate clarity from saved profiles, preserving original catalog values."""
+def split_result(root: Path) -> dict[str, int]:
+    """Refresh the published groups without changing any decision."""
     catalog = root / "catalog.csv"
     rows = read_csv(catalog)
     if not rows:
@@ -75,15 +72,7 @@ def split_result(root: Path, cfg: dict) -> dict[str, int]:
         if not rank.isdecimal() or int(rank) in ranks:
             raise ValueError(f"Invalid or duplicate rank: {rank}")
         ranks.add(int(rank))
-        if (
-            not {"original_arc_fraction", "original_contrast_sigma", "arc_fraction"}
-            <= raw.keys()
-        ):
-            raise ValueError(
-                "Missing V7 morphology profiles. Re-measure the original FITS."
-            )
-        row = _coerce_csv_row(raw)
-        quality, flags = evaluate_quality_tier(row, cfg)
-        row.update(quality_tier=quality, quality_flags=",".join(flags))
-        raw.update(visual_grade(row, cfg))
+        if (raw.get("selection_version") != VERSION or raw.get("detection_passed") != "True"
+                or raw.get("visual_class") not in GROUPS):
+            raise ValueError(f"Invalid V8 detection for rank {rank}")
     return export_groups(root, rows, list(rows[0]), figures=True)
