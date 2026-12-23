@@ -35,7 +35,7 @@ def _deep_merge(base: dict, override: dict) -> None:
 
 
 def load_config(path: str | Path | None = None) -> dict:
-    """Load default V8 parameters, apply optional JSON overrides, and validate."""
+    """Load default parameters, apply optional JSON overrides, and validate."""
     cfg = json.loads(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
     if path is not None:
         override = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -98,9 +98,13 @@ def validate_config(cfg: dict) -> None:
     if not math.isfinite(mod["min_original_cavity"]) or mod["min_original_cavity"] < 0:
         raise ValueError("Invalid modulated_ring.min_original_cavity")
 
-    if cfg["schema_version"] != 8:
-        raise ValueError("Expected V8 configuration")
-    for section in ("scoring", "wall", "contested", "morphology"):
+    if "dedup" in cfg:
+        dcfg = cfg["dedup"]
+        if not (0.0 < float(dcfg["min_radius_ratio"]) <= 1.0):
+            raise ValueError("Invalid dedup.min_radius_ratio")
+        if not (0.0 <= float(dcfg["min_conv_cos"]) <= 1.0):
+            raise ValueError("Invalid dedup.min_conv_cos")
+    for section in ("scoring", "wall", "contested"):
         values = cfg[section] if section != "wall" else cfg["wall"]["weak"]
         for key, value in values.items():
             if type(value) not in (float, int) or not math.isfinite(value):
@@ -108,9 +112,10 @@ def validate_config(cfg: dict) -> None:
             if key.endswith("_floor"):
                 if value > 0:
                     raise ValueError(f"Invalid {section}.{key}")
-            elif value < 0 or (value > 1 and (
-                section == "morphology" or key in {"fraction", "wall_fraction", "retention",
-                "arc_fraction", "roughness", "contrast_ratio", "cv_min_gain"})):
+            elif value < 0 or (value > 1 and key in {
+                "fraction", "wall_fraction", "retention",
+                "arc_fraction", "roughness", "contrast_ratio", "cv_min_gain"
+            }):
                 raise ValueError(f"Invalid {section}.{key}")
     weak = cfg["wall"]["weak"]
     if not (0 < scoring["weak_snr"] <= scoring["high_snr"]

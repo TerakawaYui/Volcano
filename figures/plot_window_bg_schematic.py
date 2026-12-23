@@ -1,7 +1,8 @@
-"""Generate an ApJL-quality schematic of Volcano's sliding-window tiling
-and two-pass 64x64 px background estimation (exact Volcano v6 algorithm).
+"""Generate a schematic of Volcano's sliding-window tiling
+and two-pass 64x64 px background estimation.
 """
 
+import argparse
 import math
 from pathlib import Path
 import numpy as np
@@ -14,7 +15,7 @@ from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 
 # ---------------------------------------------------------------------------
-# Exact Volcano v6 background estimation (from filters/joint_model.py)
+# Two-pass background estimation (matches src/volcano/background.py)
 # ---------------------------------------------------------------------------
 def robust_sigma(a):
     a = np.asarray(a)
@@ -521,7 +522,10 @@ def main():
     cbar.set_label(r"$Z$ (local $\sigma$)", fontsize=8.8)
     cbar.ax.tick_params(labelsize=8.0)
 
-    out_dir = Path("outputs/figures")
+    ap = argparse.ArgumentParser(description="Render the sliding-window background schematic.")
+    ap.add_argument("--output-dir", type=Path, default=Path(__file__).resolve().parent / "out")
+    args = ap.parse_args()
+    out_dir = args.output_dir
     out_dir.mkdir(parents=True, exist_ok=True)
     png_path = out_dir / "sliding_window_background_schematic.png"
     pdf_path = out_dir / "sliding_window_background_schematic.pdf"

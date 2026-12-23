@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "volcano-radio-v8"
-version = "8.0.0"
-description = "Training-free detection, forward modeling, and quality grading of Galactic radio rings and arcs in FITS continuum images."
+name = "volcano-radio"
+version = "1.0.0"
+description = "Training-free detection, joint shell modeling, spatial cross-validation, and decoupled eCDF clarity grading for radio rings and arcs."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -21,7 +21,7 @@ dependencies = [
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
-volcano-v8 = "volcano.cli:main"
+volcano = "volcano.cli:main"
 
 [tool.setuptools]
 packages = ["volcano", "volcano.configs"]
@@ -36,4 +36,4 @@ target-version = "py311"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src", "vendor"]
+pythonpath = ["src"]

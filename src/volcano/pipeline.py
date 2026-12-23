@@ -410,10 +410,12 @@ def export_catalog(
                 fit = tile["candidates"][row["local_candidate_index"]]
                 points[row["rank"]] = support_points(row, fit)
 
-    kept, duplicates = deduplicate_candidates(accepted, image.beam_fwhm_px, points)
+    kept, duplicates = deduplicate_candidates(
+        accepted, image.beam_fwhm_px, points, cfg.get("dedup")
+    )
     write_csv(output / "duplicate" / "catalog.csv",
               [dict(rank=k, **v) for k, v in sorted(duplicates.items())],
-              ["rank", "duplicate_of_rank", "match", "rim_overlap", "separation_beams"])
+              ["rank", "duplicate_of_rank", "match", "rim_overlap", "conv_cos", "separation_beams"])
     if kept:
         lon, lat = image.galactic(
             np.array([r["fitted_center_x"] for r in kept]),
@@ -465,12 +467,12 @@ def export_catalog(
     if render and kept:
         _render(db, image, output, cfg, kept, workers)
 
-    visual_counts = export_groups(output / "result", primary, catalog_columns, figures=render)
+    preference_counts = export_groups(output / "result", primary, catalog_columns, figures=render)
     return dict(
         proposals=proposals,
         candidates=candidates,
         result=len(primary),
-        visual_counts=visual_counts,
+        preference_counts=preference_counts,
         model_counts=dict(Counter(r["cv_status"] for r in primary)),
         cv_errors=sum(r["cv_status"] == "unavailable" for r in accepted),
         unconfirmed_result=sum(r["tier"] == "unconfirmed_result" for r in kept),
@@ -489,7 +491,7 @@ def run_image(
     render: bool = True,
     max_radius_arcsec: float | None = None,
 ) -> dict:
-    """Run the full Volcano V8 pipeline on a single FITS image."""
+    """Run the full Volcano pipeline on a single FITS image."""
     config = config or load_config()
     validate_config(config)
     if workers < 1:
@@ -499,7 +501,7 @@ def run_image(
 
     if (output / "manifest.json").exists():
         previous = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
-        if previous.get("method") != "volcano_v8":
+        if previous.get("method") != "volcano":
             raise ValueError(
                 "Output directory belongs to a different pipeline version; use a new path"
             )
@@ -550,7 +552,7 @@ def run_image(
         pending = [w for w in all_windows if w[0] not in complete]
 
         base = metadata | dict(
-            method="volcano_v8",
+            method="volcano",
             signature=sig,
             config=resolved,
             environment=environment,
@@ -637,7 +639,7 @@ def run_archive(
     render: bool = True,
     max_radius_arcsec: float | None = None,
 ) -> list[dict]:
-    """Run Volcano V8 sequentially over every FITS image under ``root``."""
+    """Run Volcano sequentially over every FITS image under ``root``."""
     root = Path(root).resolve(strict=True)
     output = Path(output).resolve()
     config = config or load_config()

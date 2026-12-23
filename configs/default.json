@@ -1,5 +1,4 @@
 {
-  "schema_version": 8,
   "envelopes": {
     "seed": 20261016,
     "tile_size": 128,
@@ -75,11 +74,6 @@
       "context_contrast": 2.5
     }
   },
-  "morphology": {
-    "coverage": 0.45,
-    "arc": 0.25,
-    "depth": 0.08
-  },
   "scoring": {
     "weak_snr": 6.5,
     "high_snr": 8.0,
@@ -101,5 +95,11 @@
     "arc_fraction": 0.6666666666666666,
     "roughness": 0.2,
     "contrast_ratio": 0.12
+  },
+  "dedup": {
+    "min_conv_cos": 0.45,
+    "min_radius_ratio": 0.70,
+    "max_center_sep_beams": 3.0,
+    "max_center_sep_rsum_factor": 1.5
   }
 }

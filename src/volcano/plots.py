@@ -212,7 +212,7 @@ def save_diagnostic_figures(
 
     tier_tag = row["tier"]
     if tier_tag == "result":
-        tier_tag += f" / {row['visual_class']} | CV {row['cv_status']}"
+        tier_tag += f" | CV {row['cv_status']}"
     fig.suptitle(
         f"rank {row['rank']} | {tier_tag} | {fit['support_mode']} | "
         f"l={row['fitted_gal_lon_deg']:.4f}, b={row['fitted_gal_lat_deg']:.4f}\n"

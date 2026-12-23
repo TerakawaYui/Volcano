@@ -1,11 +1,16 @@
-"""V8 selection. Detection never reads a class label, rank or visual threshold."""
+"""Statistical candidate selection for Volcano.
+
+Outputs two detection tiers (result / unconfirmed_result) and spatial model
+preference status (preferred / contested). Visual clarity grading lives in the
+separate, decoupled ``Grading/`` module (parameter-free eCDF tertiles).
+"""
+
 from __future__ import annotations
 
 import math
 from collections.abc import Callable
 from numbers import Real
 
-VERSION = "v8"
 GAINS = ("precision_cv_disk_gain", "precision_cv_blob_gain")
 
 
@@ -14,8 +19,10 @@ def finite(value: object) -> bool:
 
 
 def _below(row: dict, limits: dict) -> list[str]:
-    return [key for key, limit in limits.items()
-            if not finite(row.get(key)) or row[key] < limit]
+    return [
+        key for key, limit in limits.items()
+        if not finite(row.get(key)) or row[key] < limit
+    ]
 
 
 def proposal_failure(row: dict, cfg: dict) -> str:
@@ -35,18 +42,20 @@ def proposal_failure(row: dict, cfg: dict) -> str:
     })
     if missing:
         return missing[0]
-    for key, limit in (("flat_advantage_legacy", scoring["weak_flat_max"]),
-                       ("clump_advantage", scoring["weak_clump_max"])):
+    for key, limit in (
+        ("flat_advantage_legacy", scoring["weak_flat_max"]),
+        ("clump_advantage", scoring["weak_clump_max"]),
+    ):
         if not finite(row.get(key)) or row[key] > limit:
             return key
     return ""
 
 
 def signal_failures(row: dict, cfg: dict) -> list[str]:
-    """Check direct wall evidence on both maps before any expensive validation."""
+    """Check direct wall evidence on both maps before spatial cross-validation."""
     s = cfg["scoring"]
     closed = finite(row.get("original_wall_fraction")) and math.isclose(
-        row["original_wall_fraction"], 1., abs_tol=1e-9
+        row["original_wall_fraction"], 1.0, abs_tol=1e-9
     )
     limits = {
         "shell_snr": s["weak_snr"] if closed else s["high_snr"],
@@ -63,7 +72,7 @@ def signal_failures(row: dict, cfg: dict) -> list[str]:
 
 
 def model_failures(row: dict, cfg: dict) -> tuple[str, list[str]]:
-    """Both controls are mandatory. A disputed fit needs stronger direct evidence."""
+    """Both non-ring controls are mandatory; contested fits require stronger rims."""
     if row.get("precision_control_error") or not all(finite(row.get(k)) for k in GAINS):
         return "unavailable", ["invalid_cv"]
     disk, blob = (row[k] for k in GAINS)
@@ -84,7 +93,7 @@ def model_failures(row: dict, cfg: dict) -> tuple[str, list[str]]:
 
 
 def detect(row: dict, cfg: dict, validate: Callable | None = None) -> dict:
-    """One admission decision shared by live search and checkpoint replay."""
+    """Single statistical admission decision producing result / unconfirmed_result."""
     rejected = proposal_failure(row, cfg)
     failures = [rejected] if rejected else signal_failures(row, cfg)
     status = "not_required"
@@ -96,7 +105,6 @@ def detect(row: dict, cfg: dict, validate: Callable | None = None) -> dict:
     passed = not failures
     return dict(
         **evidence,
-        selection_version=VERSION,
         tier="excluded" if rejected else ("result" if passed else "unconfirmed_result"),
         detection_passed=passed,
         reason=",".join(failures) if failures else "wall_and_model_evidence",
@@ -105,30 +113,20 @@ def detect(row: dict, cfg: dict, validate: Callable | None = None) -> dict:
     )
 
 
-def classify(row: dict, cfg: dict) -> dict:
-    """Only admitted detections receive a visual label. No tier changes here."""
-    if row.get("tier") != "result" or row.get("detection_passed") is not True:
-        return dict(visual_class="", visual_reason="", visual_score=None)
-    m = cfg["morphology"]
-    failures = _below(row, {
-        "original_visible_fraction": m["coverage"],
-        "original_arc_fraction": m["arc"],
-        "relative_depth": m["depth"],
-    })
-    return dict(visual_class="tentative" if failures else "clear",
-                visual_reason=",".join(failures) or "supported_rim",
-                visual_score=int(not failures))
-
-
 def grade_candidate(row: dict, cfg: dict, *, validate: Callable | None = None) -> dict:
-    decision = detect(row, cfg, validate)
-    return decision | classify(row | decision, cfg)
+    """Evaluate statistical detection status for one fitted candidate."""
+    return detect(row, cfg, validate)
 
 
 def priority(row: dict) -> tuple:
-    """Order fits by detection, model support and wall evidence, never clarity."""
+    """Order candidates strictly by detection tier, model preference, and wall evidence."""
     preferred = row.get("cv_preferred", False)
-    margin = min(row[k] for k in GAINS) if preferred else 0.
-    return (row["tier"] != "result", not preferred, -margin,
-            -row["original_wall_fraction"], -row["shell_snr"], row.get("rank", 0))
-
+    margin = min(row[k] for k in GAINS) if preferred else 0.0
+    return (
+        row["tier"] != "result",
+        not preferred,
+        -margin,
+        -row["original_wall_fraction"],
+        -row["shell_snr"],
+        row.get("rank", 0),
+    )

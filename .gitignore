@@ -9,19 +9,28 @@ build/
 .venv/
 venv/
 
-# Run outputs, checkpoints, and scratch data
+# Run outputs, checkpoints, galleries, and local data
 outputs/
+graded_outputs/
+ablation_outputs/
+thumbs/
 tmp/
 *.sqlite
 *.sqlite-journal
 *.log
+*.html
+*.csv
+*.json
+!configs/*.json
 
-# Large astronomical data & generated atlases
+# Large astronomical data & generated figures
 *.fits
 *.fit
 *.fts
 *.fits.gz
 *.pdf
+*.png
+*.svg
 *.ndjson
 *.tar.gz
 .DS_Store

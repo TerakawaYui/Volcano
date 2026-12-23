@@ -1,8 +1,7 @@
-"""Cross-platform command-line interface for Volcano V8.
+"""Cross-platform command-line interface for Volcano.
 
 Subcommands:
-  volcano run   <fits-or-dir>  Run ring detection on a FITS file or survey folder.
-  volcano split-result <dir>   Refresh clarity groups in a primary result directory.
+  volcano run   <fits-or-dir>  Run ring/arc detection on a FITS file or survey folder.
   volcano audit <fits-dir>     Inspect FITS headers, WCS scales, and beam keywords.
 """
 
@@ -16,7 +15,6 @@ from volcano.config import load_config, resolve_beam_override
 from volcano.io import find_fits_files, inspect_first_plane
 from volcano.pipeline import run_archive, run_image
 from volcano.storage import dump_json, write_csv
-from volcano.visual import split_result
 
 
 def _set_single_thread_blas() -> None:
@@ -67,23 +65,6 @@ def _cmd_run(args: argparse.Namespace) -> int:
     return 0 if report["status"] == "complete" else 2
 
 
-def _cmd_replay(args: argparse.Namespace) -> int:
-    from volcano.replay import replay
-
-    if args.workers < 1:
-        raise SystemExit("--workers must be positive")
-    _set_single_thread_blas()
-    print(replay(args.source, args.output, render=not args.no_figures,
-                 config=load_config(args.config), workers=args.workers))
-    return 0
-
-
-def _cmd_split_result(args: argparse.Namespace) -> int:
-    counts = split_result(args.directory)
-    print(f"{args.directory} -> {counts}")
-    return 0
-
-
 def _cmd_audit(args: argparse.Namespace) -> int:
     files = find_fits_files(args.root)
     rows = []
@@ -107,11 +88,11 @@ def _cmd_audit(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="volcano",
-        description="Volcano V8: training-free Galactic radio ring detection pipeline.",
+        description="Volcano: training-free radio ring and arc detection pipeline.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_run = sub.add_parser("run", help="Detect radio rings in a FITS file or folder")
+    p_run = sub.add_parser("run", help="Detect radio rings and arcs in a FITS file or folder")
     p_run.add_argument("fits", type=Path, help="Input FITS image or survey directory")
     p_run.add_argument("--output", type=Path, help="Output directory")
     p_run.add_argument("--config", type=Path, help="Optional JSON config override")
@@ -121,18 +102,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--max-radius-arcsec", type=float, help="Max search radius [arcsec]")
     p_run.add_argument("--no-figures", action="store_true", help="Skip diagnostic PNGs")
     p_run.set_defaults(func=_cmd_run)
-
-    replay = sub.add_parser("replay", help="Revalidate a complete V7 fit checkpoint")
-    replay.add_argument("source", type=Path)
-    replay.add_argument("--output", type=Path, required=True)
-    replay.add_argument("--no-figures", action="store_true")
-    replay.add_argument("--workers", type=int, default=4)
-    replay.add_argument("--config", type=Path)
-    replay.set_defaults(func=_cmd_replay)
-
-    split = sub.add_parser("split-result", help="Group a saved result/ by visual clarity")
-    split.add_argument("directory", type=Path, help="V8 result directory containing catalog.csv")
-    split.set_defaults(func=_cmd_split_result)
 
     p_audit = sub.add_parser("audit", help="Audit FITS headers and beam metadata")
     p_audit.add_argument("root", type=Path, help="Directory of FITS files")

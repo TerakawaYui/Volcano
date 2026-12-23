@@ -1,68 +1,63 @@
-# Volcano V8
+# Volcano
 
-Volcano searches radio continuum FITS images for compact rings and arcs. It fits beam-convolved templates and compares predictions on held-out pixels. A detection identifies a feature in the image. Its astrophysical origin requires independent evidence.
+**Volcano** is a training-free pipeline for detecting, jointly modeling, and spatially validating compact radio rings, azimuthally modulated shells, and partial arcs in radio continuum FITS images.
 
-## Run the full search
+It separates **statistical detection** from **visual clarity grading**:
+- The main pipeline (`src/volcano/`) runs independently on each FITS image and outputs two statistical tiers—`result/` (`preferred` or `contested`) and `unconfirmed_result/`—after single-image deduplication.
+- The standalone `Grading/` module runs purely on exported catalog CSVs (no FITS, SQLite, or pipeline imports) and assigns a parameter-free **empirical CDF (eCDF) percentile-rank clarity score** (`Q_pct ∈ [0, 100]`) with equal-count tertiles (`clear`, `fair`, `tentative`).
 
-Use Python 3.10 or newer in a fresh environment. Run these commands from the repository root.
+## Repository Layout
+
+```text
+Volcano/
+├── src/volcano/          # Core detection, modeling, CV validation, single-FITS dedup
+├── configs/              # Frozen default configuration and survey beam overrides
+├── Grading/              # Decoupled eCDF tertile clarity grading & ablation scripts
+├── figures/              # Publication figure scripts and Section 3 plotting notebook
+├── tests/                # Core unit tests (config, scoring, dedup, eCDF grading)
+├── run.py                # Local CLI launcher without package installation
+├── pyproject.toml
+└── requirements.txt
+```
+
+## Quick Start
+
+Requires Python 3.10+.
 
 ```bash
 python -m pip install -e .
-python run.py run field.fits --output outputs/field --workers 4
+
+# Detect radio rings and arcs in a single mosaic or survey directory
+volcano run field.fits --output outputs/field --workers 3
+
+# Audit FITS headers and beam metadata
+volcano audit path/to/fits_dir --output outputs/headers.csv
+
+# Apply decoupled eCDF tertile clarity grading to exported catalog CSV(s)
+python Grading/grade_ecdf.py \
+  --input outputs/field/result/catalog.csv \
+  --out outputs/field/grading
 ```
 
-The installed command is `volcano-v8`. To run directly from a checkout, you can install dependencies with `python -m pip install -r requirements.txt` and use `python run.py`.
+## Pipeline Overview
 
-```bash
-python run.py audit data --output outputs/headers.csv
-python run.py run data --output outputs/survey --workers 4
-python run.py run field.fits --output outputs/custom --max-radius-arcsec 45 --config overrides.json --no-figures
-```
+1. **Background & Noise Characterization** (`background.py`): estimates local background and scatter maps (`Z`), masks bright emission, and measures the 2D noise power spectrum via autocorrelation.
+2. **Candidate Proposals & Joint Shell Modeling** (`seeding.py`, `templates.py`, `modeling.py`): proposes seeds from multi-scale harmonic filters and intensity islands, then jointly fits the unsmoothed image with a local plane, compact sources, and beam-convolved templates across four families (`uniform ring`, `modulated ring`, `single arc`, and `bilateral arcs`).
+3. **Validation & Model Selection** (`validation.py`, `scoring.py`): checks outward radial profiles before and after compact-source subtraction and performs 4-fold spatial-block cross-validation against filled-disk and 1G/2G Gaussian controls to label accepted detections as `preferred` or `contested`.
+4. **Single-Image Deduplication** (`dedup.py`): suppresses duplicate fits within a single FITS image using center/rim overlap combined with similar-scale beam-convolved elliptical-ring cosine similarity (`r_min / r_max ≥ 0.70`, `conv_cos ≥ 0.45`). Cross-mosaic deduplication during multi-survey catalog assembly is handled separately downstream.
 
-The reader uses the first spatial plane. Check the selected plane, celestial WCS and beam before processing a cube. The audit reports header beams and a first-plane length check. For missing beam metadata, the search consults the [bundled beam map](configs/survey_beams.json). Use `--beam-arcsec` for a single image or `--beam-map` for a custom map.
+## Decoupled Clarity Grading (`Grading/`)
 
-Directory runs process images in sequence and parallelize work within an image. See `archive_status.csv` for per-image outcomes. Resume with the same inputs, code, settings and output directory. Use a new output directory when changing inputs, code or settings.
+See [`Grading/README.md`](Grading/README.md) for details on the six native, dimensionless catalog indicators, empirical percentile-rank score `Q_pct`, equal-count tertile labels (`clear`, `fair`, `tentative`), optional HTML gallery builder, and leave-one-out / orthogonality ablation script.
 
-## Detection algorithm
+## Figures & Notebooks (`figures/`)
 
-| Stage | Implementation | Operation |
-| --- | --- | --- |
-| Image preparation | [I/O](src/volcano/io.py), [configuration](src/volcano/config.py), [background](src/volcano/background.py) | Read the image, circularize the beam, and estimate the local background, noise and noise power spectrum. |
-| Candidate search | [Seeding](src/volcano/seeding.py), [detector](src/volcano/detector.py) | Match harmonic filter peaks and connected intensity islands to emission envelopes. Screen seeds with a coarse circular fit. |
-| Forward modeling | [Templates](src/volcano/templates.py), [modeling](src/volcano/modeling.py) | Fit full rings and arcs with a local background and compact components. The optional modulated full-ring fit omits compact components at this stage. |
-| Validation | [Rim profiles and spatial folds](src/volcano/validation.py), [selection](src/volcano/scoring.py) | Measure rim support before and after compact-source subtraction. Compare eligible shells with a disk and one or two elliptical Gaussians in four spatial folds. |
-| Catalog production | [Merging](src/volcano/dedup.py), [pipeline](src/volcano/pipeline.py), [grades](src/volcano/visual.py) | Merge repeated measurements within each mosaic and export the selected candidates and diagnostic images. |
-
-The final comparison sums held-out squared errors over the four folds. Each gain is `1 - SSE_shell / SSE_control`. The Gaussian control uses the smaller of the two total errors. If the stored compact-source list is empty, the final comparison includes a beam profile at the seed centre in all models.
-
-Under the [default settings](configs/default.json), **preferred** fits improve on both controls by at least 2%. **Contested** fits within the allowed gain range must pass stricter tests of continuity, contrast and roughness to enter the selected sample. Use `cv_preferred` to select the preferred subset. These gains are conditional on earlier candidate selection and do not measure catalog purity.
-
-Only admitted candidates receive a morphology grade. **Clear** requires a bright fraction of at least 0.45, a longest bright run of at least 0.25 of the circumference and a relative cavity depth of at least 0.08. Other admitted detections are **tentative**. The grade does not affect admission or duplicate priority.
-
-## Reading a run
-
-| Output | Contents |
-| --- | --- |
-| `measurements.csv` | Window fits after local suppression. Compare `tier` with `final_tier` to identify cross-window repeats. |
-| `duplicate/catalog.csv` | Mapping from repeated measurements to retained representatives. |
-| `catalog.csv` | Retained candidates, including unconfirmed entries. |
-| `result/catalog.csv` | Admitted representatives. The clear and tentative subfolders partition this catalog. |
-| `unconfirmed_result/catalog.csv` | Measurable candidates that failed at least one admission test. |
-| `configuration.json`, `manifest.json`, `state.sqlite` | Resolved parameters, run metadata and checkpoint state. |
-
-## Reusing earlier fits
-
-```bash
-python run.py replay outputs/v7-field --output outputs/v8-replay --workers 4
-python run.py split-result outputs/field/result
-```
-
-Replay requires a complete compatible V7 checkpoint and access to the original FITS file. It reevaluates retained fits and cannot recover discarded seeds or alternative local models. Use `run` for a fresh search. The `split-result` command refreshes the morphology folders without changing membership.
+- `plot_volcano_flow_unified.py`: publication pipeline schematic.
+- `plot_window_bg_schematic.py`: sliding-window background standardization schematic.
+- `section3_results_figures.ipynb`: notebook reproducing results figures and summary tables.
 
 ## Tests
 
 ```bash
-python -m pip install -e ".[dev]"
 python -m pytest -q
 ```
-
